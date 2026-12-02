@@ -33,6 +33,74 @@ test('all shared graph edge renderers retain directed arrow markers', async () =
   }
 })
 
+test('top navigation removes the standalone connectivity layer', async () => {
+  const [app, types, readme] = await Promise.all([read('src/App.tsx'), read('src/types.ts'), read('README.md')])
+  assert.doesNotMatch(app, /value: 'connectivity'/)
+  assert.doesNotMatch(app, /label: 'Connectivity'/)
+  assert.doesNotMatch(types, /'connectivity'/)
+  assert.doesNotMatch(readme, /\*\*Connectivity\*\*/)
+  assert.match(app, /connectivityMode=\{false\}/)
+})
+
+test('RTL hierarchy top level gives the three real direct instances non-overlapping construction', async () => {
+  const graph = await read('src/components/ArchitectureGraph.tsx')
+  for (const name of ['u_program_load_system', 'u_program_distribute_system', 'u_fu_subsystems', 'u_qctl_global_subsystem', 'u_mem_subsystem', 'u_sxm_subsystem', 'u_mxm_subsystem', 'u_vxm_subsystem']) assert.match(graph, new RegExp(name))
+  assert.match(graph, /rootFrame = focus\.depth === 0/)
+  assert.match(graph, /width: 1660, height: 820/)
+  assert.match(graph, /u_fu_subsystems: \{ x: 50, y: 330, width: 1560, height: 430 \}/)
+})
+
+test('QCTL overview is grouped as distributed load storage and FU-local runtime control', async () => {
+  const [graph, model] = await Promise.all([
+    read('src/components/FunctionalConnectivityGraph.tsx'),
+    read('server/architecture-drilldown-model.mjs'),
+  ])
+  assert.match(model, /layout: 'qctl-overview'/)
+  assert.match(graph, /current\.layout === 'qctl-overview'/)
+  assert.match(graph, /QCTL SOURCES \+ DISTRIBUTED RELAY/)
+  assert.match(graph, /FU-LOCAL QCTL CONTROL/)
+  assert.match(graph, /QCTL DISTRIBUTED RELAY STORE/)
+  assert.match(graph, /2 × 7 INDEPENDENT RTL RELAYS · NO BROADCAST BUS/)
+  assert.match(graph, /fitView=\{current\.layout === 'qctl-overview' \|\| !savedViewport\}/)
+  assert.match(graph, /distribution: \{ x: 20, y: 20, width: 1480, height: 490/)
+  assert.match(graph, /runtime: \{ x: 20, y: 550, width: 1480, height: 460/)
+  assert.match(graph, /qctlControllerStates.*state:/s)
+  assert.match(graph, /plan\.labelWidth = \/\(\?:barrier-controller\|event-controller\|controller-packet\)\$\//)
+  for (const suffix of [':events', ':load-manager', ':relay-fabric', ':readers', ':controllers', ':counters', ':barrier', ':packet', ':endpoints']) assert.match(graph, new RegExp(suffix.replace(':', '\\:')))
+})
+
+test('MXM instruction wave launches into bottom Row0 and highlights real SC rows at stage 0 3 6 9', async () => {
+  const [component, styles, model] = await Promise.all([
+    read('src/components/MxmFunctionalExplorer.tsx'),
+    read('src/styles.css'),
+    read('server/architecture-drilldown-model.mjs'),
+  ])
+  assert.match(component, /const arrivals = \[0, 3, 6, 9\]/)
+  assert.match(component, /const pipelineStages = Array\.from\(\{ length: 10 \}/)
+  assert.match(component, /rowsTopDown\.map/)
+  assert.match(component, /10-STAGE REGISTER PIPELINE/)
+  assert.match(component, /INTERMEDIATE REG/)
+  assert.match(component, /data-wave-stage=\{stage\}/)
+  assert.match(component, /FIRST INSTRUCTION LAUNCH/)
+  assert.match(component, /stage 0 捕获/)
+  assert.match(component, /row_valid_o\[r\] = valid_q\[r × INTERVAL\]/)
+  assert.match(styles, /\.mxm-wave-array-row\.active/)
+  assert.match(styles, /\.mxm-wave-stage-register\.active/)
+  assert.match(styles, /grid-template-rows: repeat\(10, 72px\)/)
+  assert.match(styles, /grid-template-columns: 220px minmax\(680px, 980px\)/)
+  assert.match(styles, /width: min\(1220px, 100%\)/)
+  assert.match(styles, /\.mxm-wave-launch\.active/)
+  assert.match(model, /enters stage 0 beside bottom Row0/)
+  assert.match(model, /intermediate register stage 1\/2, 4\/5 and 7\/8/)
+  assert.match(model, /stage 3\/6\/9/)
+})
+
+test('decoder transition conditions use presentation-size labels', async () => {
+  const [physical, styles] = await Promise.all([read('src/components/PhysicalArchitectureGraph.tsx'), read('src/styles.css')])
+  assert.match(physical, /fontSize: 16, fontWeight: 900/)
+  assert.match(styles, /\.mxm-decoder-edge-label[\s\S]*font: 900 16px/)
+})
+
 test('global Program Load keeps controller and relay architecture above FU-local frontend entry points', async () => {
   const [source, app, model, readme] = await Promise.all([read('src/components/PhysicalArchitectureGraph.tsx'), read('src/App.tsx'), read('server/architecture-drilldown-model.mjs'), read('README.md')])
   const y = (id) => Number(source.match(new RegExp(`'${id.replaceAll(':', '\\:')}'[^\\n]+y: (\\d+)`))?.[1])
@@ -61,11 +129,11 @@ test('global Program Load keeps controller and relay architecture above FU-local
   assert.match(model, /Two RTL-confirmed seven-stage chains/)
   assert.match(model, /u_program_load_system is a direct top-level subsystem/)
   assert.match(model, /u_program_distribute_system is a direct top-level sibling/)
-  assert.match(model, /SXM \/ VXM Program Boundary/)
+  assert.match(model, /SXM \/ VXM Native Program Endpoints/)
   assert.match(model, /interface:endpoint-boundary/)
   assert.match(model, /R6 also forwards the outer MXM\/SXM record/i)
-  assert.match(model, /Boundary Connected/)
-  assert.match(model, /Endpoint Not Integrated/)
+  assert.match(model, /VXM Program WRITE \/ PRIME Endpoint/)
+  assert.match(model, /Eight Queue-local 96-bit iMEMs/)
   assert.match(model, /Program Reset \/ Transport Flush/)
   assert.match(source, /blocked-boundary/)
   assert.match(model, /complete 165-bit record/)
@@ -78,7 +146,7 @@ test('primary physical topology removes obsolete Router cards and routes Program
   assert.match(source, /if \(item\.direction === 'program-load' && \/\^physical:\(west\|east\):\//)
   assert.match(source, /return programRelayFabricId/)
   assert.match(source, /Relay Chain → FU Frontend \/ local iMEM/)
-  assert.match(source, /Elastic Stage → VXM Boundary/)
+  assert.match(source, /Elastic Stage → VXM iMEM Frontends/)
   assert.doesNotMatch(source, /physical:control:(west-router|east-router)/)
   assert.doesNotMatch(model, /physical:control:(west-router|east-router)/)
   assert.doesNotMatch(model, /physical-interface:program:(west-branch|east-branch)/)

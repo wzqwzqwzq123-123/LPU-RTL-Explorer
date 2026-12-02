@@ -148,14 +148,24 @@ function MemHierarchy({ current, nodes, onOpen, onSelectNode }: { current: Archi
   const isSlice = current.nodeType === 'memory-slice'
   const isBank = current.nodeType === 'memory-bank'
   const isLeaf = current.nodeType === 'sram-leaf'
+  const bankControl = isBank ? children.find((child) => child.nodeType === 'instruction-control') : undefined
+  const bankLeaves = isBank ? children.filter((child) => child.nodeType === 'sram-leaf') : []
+  const showBankColumn = Boolean(bankControl && bankLeaves.length === 4)
   return <div className={`mem-functional-explorer mem-hierarchy-view view-${current.nodeType}`} data-mem-view={current.nodeType}>
     <header className="mem-hierarchy-header"><div><span>{current.nodeType.replaceAll('-', ' ').toUpperCase()}</span><h2>{current.displayName}</h2><p>{current.description}</p></div><dl>{current.parameterRefs.map((parameter) => <div key={parameter.name}><dt>{parameter.name}</dt><dd>{parameter.value ?? parameter.expression}</dd></div>)}</dl></header>
     {isExecution && <div className="mem-array-summary"><span>13 GROUPS</span><b>→</b><span>52 SLICES</span><b>→</b><span>104 BANKS</span><b>→</b><span>416 LEAVES</span></div>}
     {isGroup && <div className="mem-boundary-note"><b>Left Boundary g</b><span>4 Slices share the same cycle-start boundary state</span><b>Right Boundary g+1</b></div>}
     {isSlice && <div className="mem-boundary-note"><b>Bank 0</b><span>Independent command/data paths; no bank-global arbitration</span><b>Bank 1</b></div>}
-    {isBank && <div className="mem-bank-topology"><span>SOUTH Native32</span><b>Control Column</b><i>tile0 direct · tile1..3 1/3-cycle hop</i><strong>4 × 8192 × 64-bit leaves</strong><span>NORTH trace only</span></div>}
+    {isBank && bankControl && showBankColumn && <section className="mem-bank-vertical-layout" aria-label="Bank South to North control column and four Superlane SRAM leaves">
+      <header><b>NORTH ↑ · trace only</b><span>4 independent 8192 × 64-bit leaves · logical South → North order</span></header>
+      <div className="mem-bank-column-body">
+        <div className="mem-bank-control-rail"><strong>CONTROL COLUMN ↑</strong><MemNodeButton node={bankControl} onOpen={() => onOpen(bankControl)} /><span>SOUTH Native32 ↑</span></div>
+        <div className="mem-bank-leaf-stack">{[...bankLeaves].reverse().map((leaf) => <div className="mem-bank-leaf-row" key={leaf.id}><span aria-hidden="true">→</span><MemNodeButton node={leaf} onOpen={() => onOpen(leaf)} /></div>)}</div>
+      </div>
+      <footer>Tile 0 接收 South 指令；Tile 1–3 沿 Control Column 依次接收，各 hop 为 1 或 3 周期。图示为 RTL 逻辑顺序。</footer>
+    </section>}
     {isLeaf && <div className="mem-leaf-facts"><span><b>ROW</b> 8 lanes × 8 bit = 64 bit</span><span><b>READ</b> one registered response cycle</span><span><b>WRITE</b> single-port row write</span><span><b>RESET</b> control only; SRAM contents retained</span></div>}
-    {children.length ? <div className={`mem-hierarchy-grid ${isExecution ? 'groups' : ''} ${isBank ? 'bank' : ''}`}>{children.map((child) => <MemNodeButton key={child.id} node={child} onOpen={() => onOpen(child)} />)}</div> : <div className="mem-leaf-evidence"><strong>当前节点为 RTL 叶级证据</strong><p>{current.rtlModuleRefs.join(' · ')}</p><button onClick={() => onSelectNode(current.id)}>在 Inspector 中查看源文件和参数</button></div>}
+    {!showBankColumn && (children.length ? <div className={`mem-hierarchy-grid ${isExecution ? 'groups' : ''} ${isBank ? 'bank' : ''}`}>{children.map((child) => <MemNodeButton key={child.id} node={child} onOpen={() => onOpen(child)} />)}</div> : <div className="mem-leaf-evidence"><strong>当前节点为 RTL 叶级证据</strong><p>{current.rtlModuleRefs.join(' · ')}</p><button onClick={() => onSelectNode(current.id)}>在 Inspector 中查看源文件和参数</button></div>)}
     {(isBank || isLeaf) && <PropagationPanel region={current.blockId.includes(':east:') ? 'east' : 'west'} />}
   </div>
 }

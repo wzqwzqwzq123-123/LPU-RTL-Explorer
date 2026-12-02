@@ -5,6 +5,7 @@ import MemFunctionalExplorer from './MemFunctionalExplorer'
 import MxmFunctionalExplorer from './MxmFunctionalExplorer'
 import SxmFunctionalExplorer from './SxmFunctionalExplorer'
 import VxmFunctionalExplorer from './VxmFunctionalExplorer'
+import FuArchitectureOverview from './FuArchitectureOverview'
 import { buildHardwareQuickSpec } from '../lib/hardware-spec'
 import type { ArchitectureDrillInterface, ArchitectureDrillNode, PhysicalFunctionalBlock, PhysicalInterface, RawConnection } from '../types'
 
@@ -24,6 +25,7 @@ interface Props {
   onSelectNode: (id: string) => void
   onSelectInterface: (id: string) => void
   onSelectPhysicalInterface: (id: string) => void
+  onOpenIsa: () => void
 }
 
 function levelLabel(level: ArchitectureDrillNode['architectureLevel']) {
@@ -51,7 +53,19 @@ function StorageNodeDetail({ node, nodes, interfaces, onOpenInspector }: { node:
   </div>
 }
 
-export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, physicalInterfaces, rawConnections, currentNodeId, selectedNodeId, selectedInterfaceId, selectedPhysicalInterfaceId, viewState, onBack, onNavigate, onSelectNode, onSelectInterface, onSelectPhysicalInterface }: Props) {
+function SxmLeafDetail({ node, onOpenInspector }: { node: ArchitectureDrillNode; onOpenInspector: () => void }) {
+  return <section className="sxm-leaf-detail" data-sxm-detail={node.id}>
+    <header><span>{levelLabel(node.architectureLevel)} · SXM RTL STRUCTURE</span><h2>{node.displayName}</h2><p>{node.description}</p></header>
+    <div className="sxm-leaf-facts">
+      <article><h3>RTL 模块</h3>{node.rtlModuleRefs.map((name) => <strong key={name}>{name}</strong>)}</article>
+      {node.parameterRefs.length > 0 && <article><h3>规模与参数</h3>{node.parameterRefs.map((item) => <strong key={item.name}>{item.name} · {item.value ?? item.expression}</strong>)}</article>}
+      {node.sourceEvidence.length > 0 && <article><h3>源码依据</h3>{node.sourceEvidence.map((item) => <strong key={`${item.file}:${item.line}`}>{item.file}{item.line ? `:${item.line}` : ''} · {item.basis}</strong>)}</article>}
+    </div>
+    <button onClick={onOpenInspector}>查看节点 Inspector →</button>
+  </section>
+}
+
+export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, physicalInterfaces, rawConnections, currentNodeId, selectedNodeId, selectedInterfaceId, selectedPhysicalInterfaceId, viewState, onBack, onNavigate, onSelectNode, onSelectInterface, onSelectPhysicalInterface, onOpenIsa }: Props) {
   const [zoom, setZoom] = useState(1)
   const [fullscreen, setFullscreen] = useState(false)
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -123,10 +137,21 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
       <button className="drill-back" onClick={() => { rememberView(); onBack() }} title={current.parentId ? `返回 ${nodeMap.get(current.parentId)?.displayName ?? '上一级'}` : '返回 L1 Physical Architecture'}>← {current.parentId ? levelLabel(nodeMap.get(current.parentId)?.architectureLevel ?? 'functional') : 'L1'} · {current.parentId ? (nodeMap.get(current.parentId)?.displayName ?? '上一级') : 'LPU'}</button>
       <nav className="drill-breadcrumbs"><button onClick={onBack}>LPU</button>{breadcrumbs.map((item) => <button key={item.id} className={item.id === current.id ? 'active' : ''} onClick={() => navigate(item.id)}><b>›</b>{item.displayName}</button>)}</nav>
       <div className="drill-current-title"><span>{levelLabel(current.architectureLevel)}</span><strong>{current.displayName}</strong><i className={`evidence-dot status-${current.confidenceStatus}`} /></div>
-      <div className="drill-zoom" aria-label="画布缩放"><button onClick={() => flowRef.current?.zoomOut()} title="Zoom Out">−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => flowRef.current?.zoomIn()} title="Zoom In">＋</button><button onClick={() => flowRef.current?.fitView({ padding: .22, maxZoom: .92 })} title="Fit current topology">FIT</button><button onClick={toggleFullscreen} title="全屏架构画布">{fullscreen ? 'EXIT' : '⛶'}</button></div>
+      {(['mem', 'mxm', 'vxm', 'sxm'] as string[]).includes(block.kind) && <button className="drill-isa-link" onClick={onOpenIsa}>ISA 字段 →</button>}
+      <div className="drill-zoom" aria-label="画布缩放"><button onClick={() => flowRef.current?.zoomOut()} title="Zoom Out">−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => flowRef.current?.zoomIn()} title="Zoom In">＋</button><button onClick={() => flowRef.current?.fitView(current.layout === 'qctl-overview' ? { padding: .08, maxZoom: 1.05 } : { padding: .22, maxZoom: .92 })} title="Fit current topology">FIT</button><button onClick={toggleFullscreen} title="全屏架构画布">{fullscreen ? 'EXIT' : '⛶'}</button></div>
     </div>
 
     <div className={`connectivity-canvas-shell ${block.kind === 'mem' || block.kind === 'mxm' || block.kind === 'sxm' || block.kind === 'vxm' ? 'custom-explorer-scroll' : 'react-flow-explorer'}`}>
+      {!current.parentId && (block.kind === 'mem' || block.kind === 'sxm' || block.kind === 'vxm') && <FuArchitectureOverview
+        key={`${block.kind}:${block.regionId}`}
+        kind={block.kind}
+        block={block}
+        nodes={nodeMap}
+        onNavigate={navigate}
+        onSelectNode={onSelectNode}
+        onReady={async (instance) => { flowRef.current = instance; const saved = viewState.get(currentNodeId); if (saved) await instance.setViewport(saved); else await instance.fitView({ padding: .12, maxZoom: 1 }); setZoom(instance.getZoom()) }}
+        onViewportChange={(viewport) => { viewState.set(currentNodeId, viewport); setZoom(viewport.zoom) }}
+      />}
       {block.kind === 'mem' ? <MemFunctionalExplorer
         block={block}
         current={current}
@@ -139,7 +164,7 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
         nodes={nodeMap}
         onNavigate={navigate}
         onSelectNode={onSelectNode}
-      /> : block.kind === 'sxm' ? <SxmFunctionalExplorer
+      /> : block.kind === 'sxm' && !current.parentId ? <SxmFunctionalExplorer
         block={block}
         current={current}
         onSelectNode={onSelectNode}
@@ -161,11 +186,11 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
         selectedInterfaceId={selectedInterfaceId}
         selectedPhysicalInterfaceId={selectedPhysicalInterfaceId}
         savedViewport={viewState.get(currentNodeId)}
-        onReady={async (instance) => { flowRef.current = instance; const saved = viewState.get(currentNodeId); if (saved) await instance.setViewport(saved); else await instance.fitView({ padding: .22, maxZoom: .92 }); setZoom(instance.getZoom()) }}
+        onReady={async (instance) => { flowRef.current = instance; const saved = viewState.get(currentNodeId); if (current.layout === 'qctl-overview') await instance.fitView({ padding: .08, maxZoom: 1.05 }); else if (saved) await instance.setViewport(saved); else await instance.fitView({ padding: .22, maxZoom: .92 }); setZoom(instance.getZoom()) }}
         onViewportChange={(viewport) => { viewState.set(currentNodeId, viewport); setZoom(viewport.zoom) }}
         onOpenNode={openNode}
         onOpenInterface={(id, physical) => physical ? onSelectPhysicalInterface(id) : onSelectInterface(id)}
-      /> : isStorageNode(current) ? <StorageNodeDetail node={current} nodes={nodeMap} interfaces={drillInterfaces} onOpenInspector={() => onSelectNode(current.id)} /> : <div className="drill-leaf-view"><span>{levelLabel(current.architectureLevel)}</span><h3>{current.displayName}</h3><p>当前快照在此处没有更细的架构容器。完整说明、参数和 RTL 位置保留在 Inspector。</p><button onClick={() => onSelectNode(current.id)}>查看详细证据</button></div>}
+      /> : block.kind === 'sxm' ? <SxmLeafDetail node={current} onOpenInspector={() => onSelectNode(current.id)} /> : isStorageNode(current) ? <StorageNodeDetail node={current} nodes={nodeMap} interfaces={drillInterfaces} onOpenInspector={() => onSelectNode(current.id)} /> : <div className="drill-leaf-view"><span>{levelLabel(current.architectureLevel)}</span><h3>{current.displayName}</h3><p>当前快照在此处没有更细的架构容器。完整说明、参数和 RTL 位置保留在 Inspector。</p><button onClick={() => onSelectNode(current.id)}>查看详细证据</button></div>}
     </div>
   </div>
 }

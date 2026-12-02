@@ -272,7 +272,7 @@ export default function BusDetailView({ physicalInterface, drillInterface, block
       <header><div><span>PROGRAM LOAD ROUTE CONTRACT</span><strong>Scope and Destination are independent fields</strong></div><small>RTL-confirmed internal contract</small></header>
       <div className="program-route-scope"><span>SCOPE [1:0]</span><b>EAST</b><b>WEST</b><b>BOTH</b><p>BOTH expands inside the Distributor into independent East and West ready/valid handshakes.</p></div>
       <div className="program-route-destination"><span>DESTINATION [11:0]</span><b className="destination-hemisphere">[11] Endpoint Hemisphere</b><b className="destination-kind">[10:8] FU Kind</b><b className="destination-index">[7:0] Local Target Index</b></div>
-      <footer><span>MEM: local index 0..103 / endpoint · integrated</span><span>MXM Load, Compute, Dequant, Param Load, Backend: local index 0..1 / kind / endpoint · integrated</span><span className="needs-review">SXM: R0–R6 → real boundary · Ready=0 · No Commit</span><span className="needs-review">VXM: central direct boundary · Relay bypass · Ready=0 · No Commit</span></footer>
+      <footer><span>MEM: local index 0..103 / endpoint · integrated; dedicated SXM Bank mask defaults to zero</span><span>MXM Load, Compute, Dequant, Param Load, Backend: local index 0..1 / kind / endpoint · integrated</span><span>SXM: R6 → T/P private 96-bit iMEMs → top-level issue; numeric executor absent</span><span>VXM: central direct · Relay bypass · 8 local iMEMs · FP16 complete chains verified</span></footer>
     </section>}
 
     {hasProgramRoute && <section className="program-relay-interface-contract" aria-label="Program Load Relay Interface Contract">
@@ -284,7 +284,7 @@ export default function BusDetailView({ physicalInterface, drillInterface, block
         <i>→</i>
         <article><span>OUTPUT</span><strong>Local MEM range or R6 Outer Local</strong><small>MEM/MXM integrated · invalid route → fault/status return</small></article>
       </div>
-      <footer><span>Input Ready has no combinational dependency on Forward Ready</span><span>Target initiation interval: II=1</span><span>14 independent Relay Local Program Ports · 7 per Hemisphere</span><span>Each port owns one fixed MEM Bank range and independent Valid/Ready/Error</span><span>Program Reset clears 14 Relay buffers + per-port handshake / Commit state</span><span className="needs-review">SXM/VXM: Boundary Connected / Endpoint Not Integrated</span></footer>
+      <footer><span>Input Ready has no combinational dependency on Forward Ready</span><span>Target initiation interval: II=1</span><span>14 independent Relay Local Program Ports · 7 per Hemisphere</span><span>Each port owns one fixed MEM Bank range and independent Valid/Ready/Error</span><span>Program Reset clears 14 Relay buffers + per-port handshake / Commit state</span><span>SXM: T/P 96-bit local iMEM issue integrated; execution boundary only</span><span>VXM: direct WRITE/PRIME endpoint integrated · FP16 complete-chain scope</span></footer>
     </section>}
 
     <div className="bus-detail-columns">

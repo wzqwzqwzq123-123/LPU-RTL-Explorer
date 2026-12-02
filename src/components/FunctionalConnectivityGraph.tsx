@@ -110,7 +110,7 @@ function GraphNode({ data }: NodeProps<Node<GraphNodeData>>) {
     return <div className={`connectivity-node architecture-node qctl-relay-fabric-node category-storage ${data.selected ? 'selected' : ''}`} data-node-id={item.id} data-node-type={item.nodeType} data-evidence-status={item.confidenceStatus} tabIndex={0} aria-label={`${item.displayName}。East 与 West 各七级独立 Relay Store，不是广播总线`}>
       <AllSideHandles />
       <header><strong>QCTL DISTRIBUTED RELAY STORE</strong><span>2 × 7 INDEPENDENT RTL RELAYS · NO BROADCAST BUS</span></header>
-      {(['EAST', 'WEST'] as const).map((side) => <div className="qctl-functional-relay-row" key={side}><b>{side}</b>{stages.map((stage) => <span key={`${side}-${stage}`}><strong>R{stage}</strong><small>64 Records</small></span>)}</div>)}
+      {(['WEST', 'EAST'] as const).map((side) => <div className="qctl-functional-relay-row" key={side}><b>{side}</b>{stages.map((stage) => <span key={`${side}-${stage}`}><strong>R{stage}</strong><small>64 Records</small></span>)}</div>)}
       <footer>Load Manager routes by Queue ID · FU-local Endpoints read their owning regional Store directly</footer>
     </div>
   }
@@ -319,21 +319,28 @@ function southNorthBankNodePosition(item: ArchitectureDrillNode) {
 }
 
 const qctlOverviewGroupLayout: Record<string, { x: number; y: number; width: number; height: number; label: string; note: string }> = {
-  distribution: { x: 20, y: 20, width: 1560, height: 610, label: 'QCTL SOURCES + DISTRIBUTED RELAY', note: 'Event TAG is an independent runtime path; only QCTL record loads traverse the East / West Relay Stores.' },
-  runtime: { x: 20, y: 700, width: 1560, height: 760, label: 'FU-LOCAL QCTL CONTROL', note: 'Regional Store Head → Endpoint Reader → Five-State Controller → FU-local Scheduler Counter.' },
+  distribution: { x: 20, y: 20, width: 1480, height: 490, label: 'QCTL SOURCES + DISTRIBUTED RELAY', note: 'Load Manager → East / West Relay Stores. Event TAG uses an independent runtime path.' },
+  runtime: { x: 20, y: 550, width: 1480, height: 460, label: 'FU-LOCAL QCTL CONTROL', note: 'Store Head → Endpoint → Five-State Controller → Scheduler Counter.' },
 }
 
 function qctlOverviewNodeLayout(item: ArchitectureDrillNode) {
-  if (item.id.endsWith(':events')) return { x: 80, y: 120, width: 360, height: 140 }
-  if (item.id.endsWith(':load-manager')) return { x: 1040, y: 120, width: 360, height: 140 }
-  if (item.id.endsWith(':relay-fabric')) return { x: 330, y: 340, width: 940, height: 240 }
-  if (item.id.endsWith(':readers')) return { x: 620, y: 760, width: 360, height: 140 }
-  if (item.id.endsWith(':controllers')) return { x: 620, y: 1010, width: 360, height: 140 }
-  if (item.id.endsWith(':counters')) return { x: 620, y: 1260, width: 360, height: 140 }
-  if (item.id.endsWith(':barrier')) return { x: 60, y: 1010, width: 280, height: 140 }
-  if (item.id.endsWith(':packet')) return { x: 1260, y: 1010, width: 280, height: 140 }
-  if (item.id.endsWith(':endpoints')) return { x: 1260, y: 1260, width: 280, height: 140 }
-  return { x: 620, y: 760, width: 360, height: 140 }
+  if (item.id.endsWith(':events')) return { x: 55, y: 125, width: 220, height: 82 }
+  if (item.id.endsWith(':load-manager')) return { x: 1240, y: 125, width: 220, height: 82 }
+  if (item.id.endsWith(':relay-fabric')) return { x: 115, y: 245, width: 1280, height: 236 }
+  if (item.id.endsWith(':readers')) return { x: 615, y: 650, width: 280, height: 76 }
+  if (item.id.endsWith(':controllers')) return { x: 615, y: 780, width: 280, height: 76 }
+  if (item.id.endsWith(':counters')) return { x: 615, y: 910, width: 280, height: 86 }
+  if (item.id.endsWith(':barrier')) return { x: 340, y: 780, width: 220, height: 76 }
+  if (item.id.endsWith(':packet')) return { x: 950, y: 780, width: 220, height: 76 }
+  if (item.id.endsWith(':endpoints')) return { x: 950, y: 910, width: 220, height: 86 }
+  return { x: 615, y: 650, width: 280, height: 76 }
+}
+
+function qctlControllerStateNodeLayout(item: ArchitectureDrillNode) {
+  const suffix = item.id.split(':').at(-1)
+  if (suffix === 'idle') return { x: 535, y: 30, width: 280, height: 120 }
+  const index = ['sync', 'event', 'notify', 'packet'].indexOf(suffix ?? '')
+  return { x: 20 + Math.max(0, index) * 330, y: 330, width: 280, height: 120 }
 }
 
 export default function FunctionalConnectivityGraph({ current, children, allNodes, localInterfaces, physicalInterfaces, rawConnections, blocks, selectedNodeId, selectedInterfaceId, selectedPhysicalInterfaceId, savedViewport, onReady, onViewportChange, onOpenNode, onOpenInterface }: Props) {
@@ -347,7 +354,8 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
     const memOverview = current.layout === 'mem-overview-south-north'
     const memLocalIssueOverview = current.layout === 'mem-local-issue-south-north'
     const southNorthBank = current.layout === 'south-north-bank'
-    const qctlOverview = current.id === 'arch:control:qctl'
+    const qctlOverview = current.layout === 'qctl-overview'
+    const qctlControllerStates = current.nodeType === 'queue-controller-bank'
     const positions = programLoadOverview
       ? new Map(children.map((item) => [item.id, programLoadNodePosition(item)]))
       : instructionDmaOverview
@@ -360,6 +368,8 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
               ? new Map(children.map((item) => [item.id, southNorthBankNodePosition(item)]))
               : qctlOverview
                 ? new Map(children.map((item) => [item.id, qctlOverviewNodeLayout(item)]))
+                : qctlControllerStates
+                  ? new Map(children.map((item) => [item.id, qctlControllerStateNodeLayout(item)]))
       : internalLayout(children, localInterfaces, current.layout, vertical)
     // L1 already owns cross-block physical connectivity.  When a functional
     // scope has real internal interfaces, repeating every external bus here
@@ -376,7 +386,8 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
     const nodes: Node<GraphNodeData>[] = children.map((item) => {
       const relayFabric = item.nodeType === 'program-relay-fabric'
       const qctlLayout = qctlOverview ? qctlOverviewNodeLayout(item) : undefined
-      return { id: item.id, type: 'architecture', position: { x: childOffset + (positions.get(item.id)?.x ?? 0), y: childOffsetY + (positions.get(item.id)?.y ?? 0) }, style: { width: qctlLayout?.width ?? (relayFabric ? 715 : nodeWidth), height: qctlLayout?.height ?? (relayFabric ? 178 : nodeHeight), zIndex: 5 }, data: { node: item, selected: selectedNodeId === item.id, context: false } }
+      const stateLayout = qctlControllerStates ? qctlControllerStateNodeLayout(item) : undefined
+      return { id: item.id, type: 'architecture', position: { x: childOffset + (positions.get(item.id)?.x ?? 0), y: childOffsetY + (positions.get(item.id)?.y ?? 0) }, style: { width: qctlLayout?.width ?? stateLayout?.width ?? (relayFabric ? 715 : nodeWidth), height: qctlLayout?.height ?? stateLayout?.height ?? (relayFabric ? 178 : nodeHeight), zIndex: 5 }, data: { node: item, selected: selectedNodeId === item.id, context: false } }
     })
     if (programLoadOverview) for (const [key, group] of Object.entries(programLoadGroupLayout)) nodes.unshift({ id: `${current.id}:group:${key}`, type: 'group', position: { x: group.x, y: group.y }, style: { width: group.width, height: group.height, zIndex: -4 }, draggable: false, selectable: false, data: { groupLabel: group.label, groupNote: group.note, selected: false, context: false } })
     if (instructionDmaOverview) for (const [key, group] of Object.entries(instructionDmaGroupLayout)) nodes.unshift({ id: `${current.id}:group:${key}`, type: 'group', position: { x: group.x, y: group.y }, style: { width: group.width, height: group.height, zIndex: -4 }, draggable: false, selectable: false, data: { groupLabel: group.label, groupNote: group.note, selected: false, context: false } })
@@ -463,13 +474,13 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
     }), { obstaclePadding: 30, channelSpacing: 34, labelClearance: 18, labelSpacing: 14, maxLabelWidth: 244, laneSearchCount: 5, canvasPadding: 280 })
     if (qctlOverview) {
       const manualRoutes = new Map<string, { sourceSide: 'left' | 'right' | 'top' | 'bottom'; targetSide: 'left' | 'right' | 'top' | 'bottom'; points: Array<{ x: number; y: number }>; label: { x: number; y: number } }>([
-        [`${current.id}:interface:load-relay`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 1220, y: 260 }, { x: 1220, y: 300 }, { x: 800, y: 300 }, { x: 800, y: 340 }], label: { x: 1010, y: 300 } }],
-        [`${current.id}:interface:relay-reader`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 800, y: 580 }, { x: 800, y: 760 }], label: { x: 800, y: 670 } }],
-        [`${current.id}:interface:reader-controller`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 800, y: 900 }, { x: 800, y: 1010 }], label: { x: 800, y: 955 } }],
-        [`${current.id}:interface:controller-counter`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 800, y: 1150 }, { x: 800, y: 1260 }], label: { x: 800, y: 1205 } }],
-        [`${current.id}:interface:barrier-controller`, { sourceSide: 'right', targetSide: 'left', points: [{ x: 340, y: 1080 }, { x: 620, y: 1080 }], label: { x: 480, y: 1080 } }],
-        [`${current.id}:interface:event-controller`, { sourceSide: 'left', targetSide: 'top', points: [{ x: 80, y: 190 }, { x: 40, y: 190 }, { x: 40, y: 950 }, { x: 800, y: 950 }, { x: 800, y: 1010 }], label: { x: 330, y: 950 } }],
-        [`${current.id}:interface:controller-packet`, { sourceSide: 'right', targetSide: 'left', points: [{ x: 980, y: 1080 }, { x: 1260, y: 1080 }], label: { x: 1120, y: 1080 } }],
+        [`${current.id}:interface:load-relay`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 1350, y: 207 }, { x: 1350, y: 226 }, { x: 755, y: 226 }, { x: 755, y: 245 }], label: { x: 1050, y: 226 } }],
+        [`${current.id}:interface:relay-reader`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 755, y: 481 }, { x: 755, y: 650 }], label: { x: 755, y: 530 } }],
+        [`${current.id}:interface:reader-controller`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 755, y: 726 }, { x: 755, y: 780 }], label: { x: 755, y: 753 } }],
+        [`${current.id}:interface:controller-counter`, { sourceSide: 'bottom', targetSide: 'top', points: [{ x: 755, y: 856 }, { x: 755, y: 910 }], label: { x: 755, y: 883 } }],
+        [`${current.id}:interface:barrier-controller`, { sourceSide: 'right', targetSide: 'left', points: [{ x: 560, y: 818 }, { x: 615, y: 818 }], label: { x: 588, y: 753 } }],
+        [`${current.id}:interface:event-controller`, { sourceSide: 'left', targetSide: 'top', points: [{ x: 55, y: 166 }, { x: 38, y: 166 }, { x: 38, y: 753 }, { x: 755, y: 753 }, { x: 755, y: 780 }], label: { x: 170, y: 735 } }],
+        [`${current.id}:interface:controller-packet`, { sourceSide: 'right', targetSide: 'left', points: [{ x: 895, y: 818 }, { x: 950, y: 818 }], label: { x: 923, y: 753 } }],
       ])
       for (const [edgeId, route] of manualRoutes) {
         const plan = plans.get(edgeId)
@@ -484,6 +495,8 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
         plan.labelAnchorX = route.label.x
         plan.labelAnchorY = route.label.y
         plan.labelOffset = { x: 0, y: 0 }
+        plan.labelWidth = /(?:barrier-controller|event-controller|controller-packet)$/.test(edgeId) ? 118 : 164
+        plan.labelHeight = 36
         plan.lineStyle = 'solid'
       }
     }
@@ -515,6 +528,17 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
     const completion = edges.filter((edge) => /(?:West|East) Branch Complete/.test(edge.data?.name ?? ''))
     alignPairs(westEast)
     alignPairs(completion)
+    if (qctlControllerStates) {
+      const idle = children.find((node) => node.id.endsWith(':idle'))
+      const transitions = [
+        ['sync', 'SYNC'], ['event', 'WAIT_EVENT'], ['notify', 'NOTIFY'], ['packet', 'MEM_PACKET'],
+      ]
+      if (idle) for (const [suffix, label] of transitions) {
+        const target = children.find((node) => node.id.endsWith(`:${suffix}`))
+        if (!target) continue
+        edges.push({ id: `${current.id}:state:${suffix}`, source: idle.id, target: target.id, sourceHandle: 'bottom-source', targetHandle: 'top-target', type: 'smoothstep', label, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 12, color: ENGINEERING_NAVY }, style: { stroke: ENGINEERING_NAVY, strokeWidth: 3 }, labelStyle: { fill: ENGINEERING_NAVY, fontSize: 16, fontWeight: 800 }, labelBgStyle: { fill: '#f5f9fe', fillOpacity: .96 } })
+      }
+    }
     return { nodes, edges }
   }, [current, children, allNodes, localInterfaces, physicalInterfaces, rawConnections, blocks, selectedNodeId, selectedInterfaceId, selectedPhysicalInterfaceId, onOpenInterface])
 
@@ -531,14 +555,15 @@ export default function FunctionalConnectivityGraph({ current, children, allNode
     panOnScroll
     minZoom={.28}
     maxZoom={1.7}
+    fitView={current.layout === 'qctl-overview' || !savedViewport}
     defaultViewport={savedViewport ?? { x: 30, y: 30, zoom: .9 }}
-    fitViewOptions={{ padding: .22, maxZoom: .92 }}
+    fitViewOptions={current.layout === 'qctl-overview' ? { padding: .08, maxZoom: 1.05 } : { padding: .22, maxZoom: .92 }}
     onInit={onReady}
     onMoveEnd={(_, viewport) => onViewportChange(viewport)}
     onNodeClick={(_, node) => { const item = (node.data as GraphNodeData).node; if (item) onOpenNode(item) }}
-    onEdgeClick={(_, edge) => { const data = edge.data as GraphEdgeData; onOpenInterface(data.id, data.physical) }}
+    onEdgeClick={(_, edge) => { const data = edge.data as GraphEdgeData | undefined; if (data) onOpenInterface(data.id, data.physical) }}
     proOptions={{ hideAttribution: true }}
-    className={`engineering-graph functional-engineering-graph ${current.id === 'arch:control:qctl' ? 'qctl-functional-overview' : ''}`}
+    className={`engineering-graph functional-engineering-graph ${current.layout === 'qctl-overview' ? 'qctl-functional-overview' : ''}`}
     colorMode="light"
   >
     <Background color="#cbd4e1" gap={26} size={1} />

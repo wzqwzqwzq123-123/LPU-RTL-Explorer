@@ -357,7 +357,7 @@ function FrontendPipelineLevel({ frontend, variantName, stage, onBack }: { front
           labelBgPadding: [8, 4],
           labelBgBorderRadius: 3,
           labelBgStyle: { fill: '#fffdf8', fillOpacity: 0.96, stroke: color, strokeWidth: 1 },
-          labelStyle: { fill: color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: 12, fontWeight: 850 },
+          labelStyle: { fill: color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: 16, fontWeight: 900 },
           className: `decoder-state-transition tone-${tone}`,
           style: { stroke: color, strokeWidth: 3, strokeDasharray: tone === 'fault' ? '9 6' : undefined },
           markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 12 },
@@ -990,7 +990,7 @@ export default function PhysicalArchitectureGraph({ regions, blocks, interfaces,
       const labelName = summary?.name ?? semantic.displayName
       const edgeColor = item.id === selectedInterfaceId ? '#c17823' : ENGINEERING_NAVY
       const endpointName = (blockId: string) => blockId === programBlockId && item.direction === 'program-load' && item.destinationBlockId === 'physical:central:vxm'
-        ? 'Elastic Stage → VXM Boundary'
+        ? 'Elastic Stage → VXM iMEM Frontends'
         : blockId === programBlockId && item.direction === 'program-load' && /^physical:(west|east):/.test(item.destinationBlockId)
         ? 'Relay Chain → FU Frontend / local iMEM'
         : blockById.get(blockId)?.displayName ?? blockId

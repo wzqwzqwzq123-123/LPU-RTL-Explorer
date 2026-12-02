@@ -820,5 +820,5 @@ export interface SearchResult {
   architectureNodeId?: string
 }
 
-export type ViewMode = 'physical' | 'functional' | 'connectivity' | 'hierarchy' | 'configuration'
+export type ViewMode = 'physical' | 'functional' | 'hierarchy' | 'configuration' | 'isa'
 

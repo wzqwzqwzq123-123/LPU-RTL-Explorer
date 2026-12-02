@@ -16,14 +16,14 @@ const snapshot = attachArchitectureModel(
 )
 
 test('real local RTL inventory and top are captured', () => {
-  assert.equal(snapshot.summary.sourceFileCount, 182)
-  assert.equal(snapshot.summary.primaryFilelistRtlFileCount, 68)
+  assert.equal(snapshot.summary.sourceFileCount, 153)
+  assert.equal(snapshot.summary.primaryFilelistRtlFileCount, 64)
   assert.equal(snapshot.summary.autoTop, 'lpu_top')
   assert.equal(snapshot.summary.selectedTop, 'lpu_top')
   assert.ok(snapshot.summary.definitionCount > 100)
   assert.ok(snapshot.modules.some((module) => module.name === 'lpu_program_distribute_relay'))
-  for (const name of ['lpu_program_load_controller', 'lpu_program_load_system', 'lpu_program_load_path', 'lpu_program_distributor', 'lpu_program_distribute_system']) assert.ok(snapshot.modules.some((module) => module.name === name), `${name} must be scanned`)
-  assert.ok(snapshot.sourceFiles.every((file) => file.file.startsWith('rtl/')))
+  for (const name of ['lpu_program_load_controller', 'lpu_program_load_system', 'lpu_program_load_path', 'lpu_program_distributor', 'lpu_program_distribute_system', 'lpu_vxm_local_imem_frontend', 'lpu_vxm_sequential_decoder']) assert.ok(snapshot.modules.some((module) => module.name === name), `${name} must be scanned`)
+  assert.ok(snapshot.sourceFiles.every((file) => file.file.startsWith('rtl/') || file.file === 'sim/models/vxm/lpu_vxm_lut_storage.sv'))
   assert.ok(snapshot.sourceFiles.every((file) => /^[0-9a-f]{64}$/.test(file.sha256)))
 })
 
@@ -116,10 +116,11 @@ test('MEM, MXM, and VXM subsystem views expose real interface evidence', () => {
   const mxm = containers.find((node) => node.moduleName === 'lpu_mxm_subsystem' && node.primary)
   const vxm = containers.find((node) => node.moduleName === 'lpu_vxm_subsystem' && node.primary)
   assert.ok(mem && mxm && vxm)
-  const memFrontend = containers.find((node) => node.parentId === mem.id && node.displayName === 'frontend[bank]' && node.template)
-  assert.ok(memFrontend)
-  assert.ok(containers.some((node) => node.parentId === memFrontend.id && node.displayName === 'macro_frontend'))
+  const memFrontend = containers.find((node) => node.parentId === mem.id && node.displayName === 'imem_frontend[*]' && node.moduleName === 'lpu_mem_local_imem_frontend')
+  const memMacro = containers.find((node) => node.parentId === mem.id && node.displayName === 'macro_frontend[*]' && node.moduleName === 'lpu_mem_macro_frontend')
+  assert.ok(memFrontend && memMacro)
   assert.ok(containers.some((node) => node.parentId === memFrontend.id && node.displayName === 'fetch' && node.moduleName === 'lpu_mem_imem_fetch'))
+  assert.ok(containers.some((node) => node.parentId === memMacro.id && node.displayName === 'scheduler' && node.moduleName === 'lpu_mem_macro_scheduler'))
   assert.equal(containers.some((node) => node.parentId === memFrontend.id && node.displayName === 'instruction_queue'), false)
   assert.equal(containers.some((node) => node.parentId === mem.id && node.displayName === 'timed_queue[bank]'), false)
   assert.ok(interfaces.some((item) => item.scopeId === mem.id && item.semanticName === 'Program Load Interface'))
@@ -180,7 +181,7 @@ test('grouped Program Load view exposes the real FIFO, handoff mux and elastic-s
   assert.equal(byId.get('arch:control:program-load:relay-fabric')?.nodeType, 'program-relay-fabric')
   assert.equal(byId.get('arch:control:program-load:relay-fabric')?.confidenceStatus, 'rtl-confirmed')
   const interfaces = drill.interfaces.filter((item) => item.scopeNodeId === root.id)
-  for (const name of ['DMA → 响应缓冲', '缓冲 → Assembler', 'Assembler → Word FIFO', 'Word FIFO → Elastic Stage', 'Elastic Stage → Relay Chain', 'Relay Chain → FU Frontends / local iMEM', 'VXM Direct · Elastic / Distributor → Frontend Boundary']) assert.ok(interfaces.some((item) => item.name === name), `${name} main-chain edge must be present`)
+  for (const name of ['DMA → 响应缓冲', '缓冲 → Assembler', 'Assembler → Word FIFO', 'Word FIFO → Elastic Stage', 'Elastic Stage → Relay Chain', 'Relay Chain → FU Frontends / local iMEM', 'VXM Direct · Elastic / Distributor → Sequential Frontends']) assert.ok(interfaces.some((item) => item.name === name), `${name} main-chain edge must be present`)
   assert.match(root?.displayName ?? '', /Program Load.*Program Distribution.*FU-local Frontends/)
   assert.match(byId.get('arch:control:program-load:relay-fabric')?.displayName ?? '', /Relay Chain · West \+ East/)
   assert.ok(drill.nodes.every((node) => !/East Load Router|West Load Router|East Router|West Router/i.test(node.displayName)))
@@ -189,16 +190,21 @@ test('grouped Program Load view exposes the real FIFO, handoff mux and elastic-s
   assert.ok(drill.nodes.every((node) => node.sourceEvidence.every((evidence) => !/lpu_program_(control_system|loader|load_subsystem)\.sv/.test(evidence.file))))
 })
 
-test('program load buses distinguish integrated MEM/MXM endpoints from connected SXM/VXM boundaries', () => {
+test('program load buses include integrated SXM calendars and VXM sequential iMEMs', () => {
   const physical = snapshot.physicalArchitecture
   const programEdges = physical.interfaces.filter((item) => item.direction === 'program-load')
   assert.equal(programEdges.some((item) => /Concrete Destination/.test(item.name)), false)
   assert.ok(programEdges.some((item) => item.name === 'MEM Local iMEM Load · west'))
   assert.ok(programEdges.some((item) => item.name === 'MXM Local iMEM Load · east'))
   const boundaryEdges = programEdges.filter((item) => item.pathKind === 'blocked-boundary')
-  assert.equal(boundaryEdges.length, 3)
-  assert.ok(boundaryEdges.every((item) => /Boundary Connected.*Endpoint Not Integrated/i.test(item.notes.join(' '))))
-  assert.ok(boundaryEdges.every((item) => item.topologyStatus === 'needs-review'))
+  assert.equal(boundaryEdges.length, 0)
+  const sxmIntegrated = programEdges.filter((item) => /:sxm:program$/.test(item.id))
+  const vxmBoundary = programEdges.find((item) => item.id === 'physical-interface:control:central:vxm:program-boundary')
+  assert.equal(sxmIntegrated.length, 2)
+  assert.ok(sxmIntegrated.every((item) => item.pathKind === 'processed-path' && item.topologyStatus === 'rtl-confirmed'))
+  assert.equal(vxmBoundary?.pathKind, 'processed-path')
+  assert.equal(vxmBoundary?.topologyStatus, 'rtl-confirmed')
+  assert.match(vxmBoundary?.notes.join(' ') ?? '', /FP16 scenarios/i)
   assert.ok(programEdges.some((item) => item.id === 'physical-interface:control:central:vxm:program-boundary' && /bypass/i.test(item.classificationBasis)))
   assert.ok(programEdges.every((item) => item.rawConnectionIds.length > 0))
   assert.equal(physical.interfaces.some((item) => item.direction === 'program-flow'), false)
@@ -246,16 +252,27 @@ test('removed Host-to-MEM SRAM bypass is not represented as a physical interface
   assert.match(physical.blocks.find((block) => block.id === 'physical:control:program-load')?.structure.namingNote ?? '', /not instruction-payload SRAM/i)
 })
 
-test('SXM and VXM show connected Program boundaries without claiming integrated endpoints', () => {
+test('SXM T/P top-level issue and VXM sequential Program are integrated within their verified scopes', () => {
   const drill = snapshot.physicalArchitecture.drilldown
-  for (const id of ['arch:west:sxm', 'arch:east:sxm', 'arch:central:vxm']) {
+  for (const id of ['arch:west:sxm', 'arch:east:sxm']) {
     const root = drill.nodes.find((node) => node.id === id)
-    assert.match(root?.tags.map((tag) => `${tag.label} ${tag.value}`).join(' ') ?? '', /BOUNDARY CONNECTED.*ENDPOINT NOT INTEGRATED/)
-    assert.match(root?.tags.map((tag) => `${tag.label} ${tag.value}`).join(' ') ?? '', /READY=0.*NO COMMIT/)
-    assert.ok(drill.nodes.some((node) => node.id === `${id}:program-boundary` && node.confidenceStatus === 'rtl-confirmed'))
-    assert.ok(drill.nodes.some((node) => node.id === `${id}:program-adapter-missing` && node.confidenceStatus === 'needs-review'))
-    assert.ok(drill.nodes.some((node) => node.id === `${id}:macro-frontend` && node.confidenceStatus === 'partially-verified'))
+    assert.match(root?.tags.map((tag) => `${tag.label} ${tag.value}`).join(' ') ?? '', /T\/P ISSUE INTEGRATED.*5 T.*6 P.*245 TOP CHECKS/)
+    assert.ok(drill.nodes.some((node) => node.id === `${id}:program-ingress` && node.confidenceStatus === 'rtl-confirmed'))
+    assert.ok(drill.nodes.some((node) => node.id === `${id}:t-frontend` && node.confidenceStatus === 'rtl-confirmed'))
+    assert.ok(drill.nodes.some((node) => node.id === `${id}:p-frontend` && node.confidenceStatus === 'rtl-confirmed'))
+    assert.ok(drill.nodes.some((node) => node.id === `${id}:issue-boundary` && /not connected/.test(node.description)))
+    assert.equal(drill.nodes.some((node) => node.id === `${id}:ctrl-calendar` || node.id === `${id}:exec-calendar`), false)
+    assert.ok(drill.nodes.some((node) => node.id === `${id}:triangle-core` && node.confidenceStatus === 'rtl-confirmed'))
+    assert.ok(drill.nodes.some((node) => node.id === `${id}:batch-writetap`))
+    assert.equal(drill.nodes.some((node) => node.id === `${id}:macro-frontend`), false)
   }
+  const vxm = drill.nodes.find((node) => node.id === 'arch:central:vxm')
+  assert.match(vxm?.tags.map((tag) => `${tag.label} ${tag.value}`).join(' ') ?? '', /INTEGRATED.*FP16 COMPLETE CHAINS/)
+  assert.match(vxm?.tags.map((tag) => `${tag.label} ${tag.value}`).join(' ') ?? '', /WRITE \/ PRIME.*READY \/ ERROR/)
+  assert.ok(drill.nodes.some((node) => node.id === 'arch:central:vxm:program-boundary' && node.confidenceStatus === 'rtl-confirmed'))
+  assert.ok(drill.nodes.some((node) => node.id === 'arch:central:vxm:local-imem' && node.confidenceStatus === 'rtl-confirmed'))
+  assert.ok(drill.nodes.some((node) => node.id === 'arch:central:vxm:config-fifo' && node.confidenceStatus === 'rtl-confirmed'))
+  assert.equal(drill.nodes.some((node) => node.id === 'arch:central:vxm:program-adapter-missing'), false)
   for (const id of ['arch:west:mxm', 'arch:east:mxm']) {
     const root = drill.nodes.find((node) => node.id === id)
     assert.match(root?.tags.map((tag) => `${tag.label} ${tag.value}`).join(' ') ?? '', /CURRENT TOP-INTEGRATED RTL/)
@@ -294,12 +311,13 @@ test('physical buses preserve raw signal evidence and processed paths are explic
   const rawIds = new Set(snapshot.architecture.rawConnections.map((raw) => raw.id))
   assert.ok(physical.interfaces.every((item) => item.rawConnectionIds.every((id) => rawIds.has(id))))
   const direct = physical.interfaces.find((item) => item.id === 'physical-interface:west:mem-to-sxm-east')
-  assert.equal(direct?.pathKind, 'direct-net')
-  assert.equal(direct?.signalCount, 2)
-  const processed = physical.interfaces.find((item) => item.id === 'physical-interface:west:mxm-to-sxm-west')
-  assert.equal(processed?.pathKind, 'processed-path')
-  assert.ok(processed?.rtlPath.some((step) => step.kind === 'processing-stage'))
-  assert.match(processed?.notes.join(' ') ?? '', /not modeled as a direct wire/i)
+  assert.equal(direct?.pathKind, 'processed-path')
+  assert.ok(direct?.signalCount > 0)
+  const reverse = physical.interfaces.find((item) => item.id === 'physical-interface:west:sxm-to-mem-west')
+  assert.equal(reverse?.pathKind, 'processed-path')
+  assert.ok(reverse?.signalCount > 0)
+  assert.ok(physical.interfaces.some((item) => item.id === 'physical-interface:west:sxm-to-mxm-east'))
+  assert.ok(physical.interfaces.some((item) => item.id === 'physical-interface:west:mxm-to-sxm-west'))
 })
 
 test('multi-level drilldown covers every physical block with traceable architecture nodes', () => {
@@ -324,7 +342,7 @@ test('MEM functional decode path selects lpu_mem_macro_decoder and keeps tile de
   const macro = drill.nodes.find((node) => node.id === 'arch:west:mem:macro')
   const macroDecoder = drill.nodes.find((node) => node.id === 'arch:west:mem:macro:decoder')
   assert.deepEqual(root?.childIds.map((id) => drill.nodes.find((node) => node.id === id)?.displayName), [
-    'Bank-local Macro Frontend · 104', 'MEM64 → Native32 Command Adapter · 104', 'Native MEM Execution Array',
+    'Bank-local Frontend Pair · 104', 'MEM64 → Native32 Command Adapter · 104', 'Native MEM Execution Array',
     'MEM / SRF Parallel Data Plane',
   ])
   assert.ok(macro?.rtlModuleRefs.includes('lpu_mem_macro_decoder'))
@@ -366,7 +384,8 @@ test('MEM Macro Scheduler issues directly into the MEM64 / Native32 adapter with
   assert.equal(root?.layout, 'mem-interactive-overview')
   assert.equal(localIssue?.layout, 'pipeline')
   assert.equal(nodes.get('arch:west:mem:frontend')?.parentId, localIssue?.id)
-  assert.equal(nodes.get('arch:west:mem:macro')?.parentId, 'arch:west:mem:frontend')
+  assert.equal(nodes.get('arch:west:mem:macro')?.parentId, localIssue?.id)
+  assert.ok(drill.interfaces.some((item) => item.scopeNodeId === localIssue?.id && item.sourceNodeId === 'arch:west:mem:frontend' && item.destinationNodeId === 'arch:west:mem:macro'))
   assert.equal(nodes.has('arch:west:mem:timed-queue'), false)
   assert.equal(nodes.has('arch:west:mem:issue-select'), false)
   assert.equal(nodes.get('arch:west:mem:macro:scheduler:issue')?.displayName, 'Direct MEM64 Issue')
@@ -378,6 +397,28 @@ test('MEM Macro Scheduler issues directly into the MEM64 / Native32 adapter with
   const memNodes = drill.nodes.filter((node) => node.id.startsWith('arch:west:mem'))
   assert.equal(memNodes.some((node) => node.rtlModuleRefs.includes('lpu_mem_instruction_queue')), false)
   assert.equal(memNodes.some((node) => node.displayName === 'Instruction Queue · 104'), false)
+})
+
+test('MEM, MXM and SXM generated instruction owners expose sibling iMEM and Macro Frontends', () => {
+  const drill = snapshot.physicalArchitecture.drilldown
+  const nodes = new Map(drill.nodes.map((node) => [node.id, node]))
+  for (const region of ['east', 'west']) {
+    const mem = nodes.get(`arch:${region}:mem:local-issue-path`)
+    assert.ok(mem?.childIds.includes(`arch:${region}:mem:frontend`))
+    assert.ok(mem?.childIds.includes(`arch:${region}:mem:macro`))
+    for (const stream of ['load', 'compute', 'dequant', 'param-load', 'backend']) {
+      const owner = nodes.get(`arch:${region}:mxm:local-issue:stream:${stream}`)
+      assert.ok(owner?.childIds.includes(`${owner.id}:imem`))
+      assert.ok(owner?.childIds.includes(`${owner.id}:macro`))
+      assert.ok(drill.interfaces.some((item) => item.scopeNodeId === owner.id && item.sourceNodeId === `${owner.id}:imem` && item.destinationNodeId === `${owner.id}:macro`))
+    }
+    for (const kind of ['t', 'p']) {
+      const owner = nodes.get(`arch:${region}:sxm:${kind}-frontend`)
+      assert.ok(owner?.childIds.includes(`${owner.id}:imem`))
+      assert.ok(owner?.childIds.includes(`${owner.id}:macro`))
+      assert.ok(nodes.get(`${owner.id}:imem`)?.rtlInstanceRefs.some((ref) => ref.rtlPath?.includes('u_sxm_tp_frontend')))
+    }
+  }
 })
 
 test('MEM direct-issue buses preserve parsed raw bindings', () => {
@@ -422,7 +463,7 @@ test('QCTL exposes distributed Relay Stores, FU-local Endpoints, Controllers and
   assert.deepEqual(nodes.get('arch:control:qctl:relay-fabric:store-anatomy')?.childIds.map((id) => nodes.get(id)?.displayName), ['Queue Directory', '96-bit Record Array', 'Record Valid Bitmap', 'Transit FIFO'])
   assert.deepEqual(nodes.get('arch:control:qctl:readers')?.childIds.map((id) => nodes.get(id)?.displayName), ['Head Index + Generation', 'Store Validity Guard', 'Semantic Retirement'])
   assert.deepEqual(nodes.get('arch:control:qctl:controllers')?.childIds.map((id) => nodes.get(id)?.displayName), ['IDLE', 'SYNC_WAIT', 'EVENT_WAIT', 'NOTIFY_WAIT', 'MEMPACKET_WAIT'])
-  assert.deepEqual(nodes.get('arch:control:qctl:endpoints')?.childIds.map((id) => nodes.get(id)?.displayName), ['MEM Banks · 0..207', 'MXM Load · 208..211', 'MXM Dequant · 212..215', 'MXM Compute · 216..219', 'MXM Param Load · 220..223', 'MXM Backend · 224..227', 'VXM · Not Connected', 'SXM · Not Connected'])
+  assert.deepEqual(nodes.get('arch:control:qctl:endpoints')?.childIds.map((id) => nodes.get(id)?.displayName), ['MEM Banks · 0..207', 'MXM Load · 208..211', 'MXM Dequant · 212..215', 'MXM Compute · 216..219', 'MXM Param Load · 220..223', 'MXM Backend · 224..227', 'VXM · Not Connected', 'SXM · No QCTL Endpoint'])
   assert.match(nodes.get('arch:control:qctl:barrier')?.description ?? '', /early NOTIFY.*every participant.*one Release pulse.*clears the round/i)
   assert.match(nodes.get('arch:control:qctl:events')?.description ?? '', /matching TAG.*every Controller/i)
   assert.match(nodes.get('arch:control:qctl:packet')?.description ?? '', /must not be presented as an SRAM Commit/i)
@@ -485,8 +526,8 @@ test('priority Bus Detail interfaces retain raw RTL evidence for program-load an
     drillInterfaces.find((item) => item.name === 'Distributor Input Handshake'),
     interfaces.find((item) => item.name === 'MEM Local iMEM Load · west'),
     interfaces.find((item) => item.name === 'MEM Local iMEM Load · east'),
-    interfaces.find((item) => item.direction === 'east-stream' && item.pathKind === 'direct-net'),
-    interfaces.find((item) => item.direction === 'west-stream' && item.pathKind === 'direct-net'),
+    interfaces.find((item) => item.direction === 'east-stream' && item.pathKind === 'processed-path'),
+    interfaces.find((item) => item.direction === 'west-stream' && item.pathKind === 'processed-path'),
   ]
   assert.ok(priority.every(Boolean))
   for (const item of priority) {
@@ -530,8 +571,9 @@ test('distributed Program Load terminates at FU-local iMEM and local macro paths
   const programEndpoints = physical.interfaces.filter((entry) => /Local iMEM Load/.test(entry.name))
   assert.deepEqual(programEndpoints.map((entry) => entry.destinationBlockId).sort(), ['physical:east:mem', 'physical:east:mxm', 'physical:west:mem', 'physical:west:mxm'])
   const localNames = physical.drilldown.nodes.map((node) => node.displayName)
-  for (const name of ['Bank-local Macro Frontend · 104', 'MEM Frontend · Local iMEM + Macro', 'Macro Decode / Schedule Pipeline', 'MEM Macro Scheduler', 'Direct MEM64 Issue', 'MEM64 → Native32 Command Adapter · 104']) assert.ok(localNames.includes(name))
-  for (const name of ['Five-Stream MXM ICU Frontends · Direct Native Issue', 'Shared MXM Macro Decoder Architecture · 12 States', 'Integrated MXM Core', 'MXM Frontend · 4×4 Supercell Array', 'Static Diagonal Result Return', 'MXM Backend · Column Accumulator', 'SXM Frontend / Local Instruction Entry', 'SXM 指令译码（架构概括）', 'SXM Data Path · Transpose / Permute', 'VXM Frontend / Local Instruction Entry', 'VXM 指令译码（架构概括）', 'VXM Data Path · Vector Execution Array']) assert.ok(localNames.includes(name))
+  for (const name of ['Bank-local Frontend Pair · 104', 'MEM iMEM Frontend · Store + Fetch', 'MEM Macro Frontend · Decode + Schedule', 'MEM Macro Scheduler', 'Direct MEM64 Issue', 'MEM64 → Native32 Command Adapter · 104']) assert.ok(localNames.includes(name))
+  for (const name of ['Five-Stream MXM ICU Frontends · Direct Native Issue', 'Shared MXM Macro Decoder Architecture · 12 States', 'Integrated MXM Core', 'MXM Frontend · 4×4 Supercell Array', 'Static Diagonal Result Return', 'MXM Backend · Column Accumulator', 'R6 Outer Local → T/P Program', 'T Program Queue · Frontend Pair', 'P Program Queue · Frontend Pair', 'T/P Top-level Execution Handoff · Executor Absent', 'Separate Triangle ROW Core · Not T/P Executor', 'Triangle Storage · 10 Slots', 'Separate Batch WriteTap Path', 'VXM Sequential Local Frontends', 'VXM Sequential Decode / Dispatch', 'VXM Data Path · Vector Execution Array']) assert.ok(localNames.includes(name))
+  for (const removedName of ['SXM Frontend / Local Instruction Entry', 'SXM 指令译码（架构概括）', 'SXM Data Path · Transpose / Permute']) assert.equal(localNames.includes(removedName), false)
 })
 
 test('MEM Native visualization preserves the current active RTL boundary', () => {

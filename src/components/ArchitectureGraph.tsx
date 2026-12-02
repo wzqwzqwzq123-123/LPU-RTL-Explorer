@@ -175,23 +175,22 @@ interface Props {
 
 function topLayout(node: ArchitectureContainer, clusterId: string | null, index: number) {
   const positions: Record<string, { x: number; y: number; width: number; height: number }> = {
-    u_program_control: { x: 38, y: 92, width: 235, height: 142 },
-    u_icu: { x: 38, y: 288, width: 235, height: 142 },
-    u_frontend_cluster: { x: 38, y: 484, width: 235, height: 142 },
-    u_fu_subsystems: { x: 330, y: 78, width: 850, height: 590 },
+    u_program_load_system: { x: 60, y: 96, width: 310, height: 176 },
+    u_program_distribute_system: { x: 410, y: 96, width: 310, height: 176 },
+    u_fu_subsystems: { x: 50, y: 330, width: 1560, height: 430 },
   }
   if (positions[node.name]) return positions[node.name]
   if (node.parentId === clusterId) {
     const clusterPositions: Record<string, { x: number; y: number; width: number; height: number }> = {
-      u_qctl_fabric: { x: 28, y: 92, width: 182, height: 138 },
-      u_mem_subsystem: { x: 235, y: 92, width: 182, height: 138 },
-      u_sxm_subsystem: { x: 442, y: 92, width: 182, height: 138 },
-      u_mxm_subsystem: { x: 649, y: 92, width: 170, height: 138 },
-      u_vxm_subsystem: { x: 442, y: 344, width: 182, height: 138 },
+      u_qctl_global_subsystem: { x: 35, y: 122, width: 260, height: 168 },
+      u_mem_subsystem: { x: 330, y: 122, width: 260, height: 168 },
+      u_sxm_subsystem: { x: 625, y: 122, width: 260, height: 168 },
+      u_mxm_subsystem: { x: 920, y: 122, width: 260, height: 168 },
+      u_vxm_subsystem: { x: 1215, y: 122, width: 260, height: 168 },
     }
-    return clusterPositions[node.name] ?? { x: 28 + (index % 4) * 200, y: 92 + Math.floor(index / 4) * 210, width: 180, height: 138 }
+    return clusterPositions[node.name] ?? { x: 35 + (index % 5) * 295, y: 122 + Math.floor(index / 5) * 190, width: 260, height: 168 }
   }
-  return { x: 330 + (index % 3) * 255, y: 80 + Math.floor(index / 3) * 185, width: 220, height: 140 }
+  return { x: 60 + (index % 4) * 350, y: 96 + Math.floor(index / 4) * 205, width: 310, height: 176 }
 }
 
 function internalLayout(node: ArchitectureContainer, index: number) {
@@ -259,13 +258,16 @@ export default function ArchitectureGraph({
     })
     const hasBoundary = visibleInterfaces.some((item) => [...item.sourceInstances, ...item.destinationInstances].some((endpoint) => endpoint.boundary))
     const nodeList: Node<ArchitectureNodeData>[] = []
+    const rootFrame = focus.depth === 0
+      ? { width: 1660, height: 820 }
+      : { width: 1240, height: 710 }
     nodeList.push({
       id: focus.id,
       type: 'frame',
       position: { x: 0, y: 0 },
       draggable: false,
       selectable: true,
-      style: { width: 1240, height: 710 },
+      style: rootFrame,
       data: {
         container: focus,
         definition: modules.get(focus.moduleName),

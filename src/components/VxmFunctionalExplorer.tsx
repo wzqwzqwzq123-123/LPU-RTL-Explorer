@@ -10,12 +10,13 @@ interface Props {
   onSelectNode: (id: string) => void
 }
 
-type VxmView = 'overview' | 'control' | 'tile' | 'lane' | 'stream' | 'alu' | 'lut' | 'bridge'
+type VxmView = 'overview' | 'program' | 'control' | 'tile' | 'lane' | 'stream' | 'alu' | 'lut' | 'bridge'
 type Direction = 'ltr' | 'rtl'
 type DataFormat = 'FP16' | 'BF16' | 'FP32'
 
 const viewLabels: Array<[VxmView, string]> = [
   ['overview', 'SLICE OVERVIEW'],
+  ['program', 'SEQUENTIAL PROGRAM'],
   ['control', 'CONTROL WAVE'],
   ['tile', '16×8 TILE'],
   ['lane', 'LANE / CHAIN'],
@@ -37,6 +38,7 @@ const lutFunctions = [
 ]
 
 function viewForNode(node: ArchitectureDrillNode): VxmView {
+  if (/(program-boundary|local-imem|config-fifo|frontend-stage|decode-stage)/.test(node.id)) return 'program'
   if (/(control|instruction)/.test(node.nodeType) || /:issue/.test(node.id)) return 'control'
   if (/stream-routing/.test(node.nodeType)) return 'bridge'
   if (/stream-interface/.test(node.nodeType)) return 'stream'
@@ -75,7 +77,12 @@ function OverviewView({ open }: { open: (suffix: string) => void }) {
     <div className={`vxm-slice-map direction-${direction}`}>
       <section className={`vxm-boundary west ${input === 'WEST' ? 'active input' : 'output'}`}><header><b>WEST HEMISPHERE</b><span>{input === 'WEST' ? 'SELECTED INPUT' : 'RESULT / PASS OUTPUT'}</span></header><StreamCells active={activeStream} direction={direction} /></section>
       <div className="vxm-flow-arrow"><b>{direction === 'ltr' ? '→' : '←'}</b><span>32 × 64-bit Streams</span></div>
-      <article className="vxm-slice-core"><header><span>lpu_top.u_vxm</span><h4>lpu_vxm_slice</h4><small>1 Global direction · 8 Local waves · 1 Global wave</small></header><div className="vxm-superlanes">{tiles.map((tile) => <button key={tile} onClick={() => open(`:tiles:tile:${tile}`)}><span>TILE {tile}</span><strong>SUPERLANE {tile}</strong><div>{lanes.map((lane) => <i key={lane} title={`Tile ${tile} · Lane ${lane} · 16 stages`}>L{lane}</i>)}</div><small>16 physical stages / lane · 128 positions</small></button>)}</div><footer><button onClick={() => open(':control')}>CONTROL WAVES</button><button onClick={() => open(':data-path')}>VECTOR DATA PATH</button><button onClick={() => open(':lut')}>PRIVATE LUT ARRAYS</button></footer></article>
+      <article className="vxm-slice-core">
+        <header><span>u_fu_subsystems.u_vxm_subsystem.u_execution</span><h4>lpu_vxm_slice</h4><small>1 Global direction · 343-bit Config wave · 4-bit Execute wave</small></header>
+        <p className="vxm-layout-note">逻辑排布：配置与 Execute 分别按 Tile 0 → 3 逐拍传递；每个 Tile 内的 L0–L7 并行，各自沿 Stage 0 → 15 运行。方向切换展示 Slice 硬件能力；正式 Program 链目前只验证 WEST → EAST 的 FP16 路径。</p>
+        <div className="vxm-superlanes">{tiles.map((tile) => <button key={tile} onClick={() => open(`:tiles:tile:${tile}`)}><span>TILE {tile} · CONTROL ROW {tile}</span><strong>SUPERLANE {tile}</strong><div>{lanes.map((lane) => <i key={lane} title={`Tile ${tile} · Lane ${lane} · 16 stages`}>L{lane}</i>)}</div><small>8 parallel lanes · 16 stages / lane · 128 positions</small></button>)}</div>
+        <footer><button onClick={() => open(':control')}>CONTROL WAVES</button><button onClick={() => open(':data-path')}>VECTOR DATA PATH</button><button onClick={() => open(':lut')}>PRIVATE LUT ARRAYS</button></footer>
+      </article>
       <div className="vxm-flow-arrow"><b>{direction === 'ltr' ? '→' : '←'}</b><span>Consumed / Produced / Pass-through</span></div>
       <section className={`vxm-boundary east ${input === 'EAST' ? 'active input' : 'output'}`}><header><b>EAST HEMISPHERE</b><span>{input === 'EAST' ? 'SELECTED INPUT' : 'RESULT / PASS OUTPUT'}</span></header><StreamCells active={activeStream} direction={direction} /></section>
     </div>
@@ -83,19 +90,35 @@ function OverviewView({ open }: { open: (suffix: string) => void }) {
   </section>
 }
 
+function ProgramView({ current, open }: { current: ArchitectureDrillNode; open: (suffix: string) => void }) {
+  const steps = [
+    { suffix: ':program-boundary', title: 'Program WRITE / PRIME', detail: 'Central direct target 4 · 96-bit words' },
+    { suffix: ':local-imem', title: '8 local iMEMs', detail: '256 words / queue by default' },
+    { suffix: ':config-fifo', title: 'Queue-local FIFOs', detail: 'Word 4 · Context 4 · FU Config 3' },
+    { suffix: ':decode-stage', title: 'Sequential Decode', detail: 'native fields · complete-chain check' },
+    { suffix: ':issue', title: 'Resident Controller', detail: '32-bit Repeat · sole Execute owner' },
+    { suffix: ':control', title: 'Config / Execute Waves', detail: 'four rows · one cycle per row' },
+  ]
+  return <section className="vxm-program-view" data-vxm-view="sequential-program">
+    <header className="vxm-view-heading"><div><span>L2 · SEQUENTIAL PROGRAM PATH</span><h3>{current.id.endsWith(':vxm') ? 'Program → Config → Execute' : current.displayName}</h3><p>{current.id.endsWith(':vxm') ? '八条独立队列的 96-bit 指令顺序译码，形成完整配置链，再由驻留控制器单独发射 Execute。点击任一方框进入对应的 RTL 层级。' : current.description}</p></div><VxmMetrics items={[["LOCAL iMEM", '8 × 256 × 96 bit'], ['WORD / CONTEXT', '4 / 4 per queue'], ['FU CONFIG', '3 items per queue'], ['REPEAT', '32 bit']]} /></header>
+    <div className="vxm-program-path">{steps.map((step, index) => <div key={step.suffix}><button className={current.id.endsWith(step.suffix) ? 'active' : ''} onClick={() => open(step.suffix)}><span>{String(index + 1).padStart(2, '0')}</span><strong>{step.title}</strong><small>{step.detail}</small></button>{index < steps.length - 1 && <b aria-hidden="true">→</b>}</div>)}</div>
+    <aside className="vxm-boundary-note"><b>已验证范围</b><span>当前正式 Program 系统用例覆盖完整 FP16 链；部分配置、其他格式与方向不由这组用例证明。</span></aside>
+  </section>
+}
+
 function ControlView() {
-  const clock = useAnimationClock(5)
+  const clock = useAnimationClock(8)
   const tile = Math.min(clock.step, 3)
-  const phase = clock.step <= 3 ? `T+${clock.step} · Tile ${tile} captures configuration` : clock.step === 4 ? 'Resident configuration · all Tiles loaded' : 'Execute wave · fixed scheduled pulse'
+  const phase = clock.step <= 3 ? `C${7 + clock.step} · Tile ${tile} captures configuration` : clock.step === 4 ? 'C11 · all four Tiles hold configuration' : `C${7 + clock.step} · Tile ${clock.step - 5} receives Execute`
   return <section className="vxm-control-view" data-vxm-view="instruction-wave">
-    <header className="vxm-view-heading"><div><span>L2 · CONTROL & INSTRUCTION WAVE</span><h3>8 Local Instructions + 1 Global Configuration</h3><p>九条四行控制流水线每周期前进一个 Tile。配置在 Tile 内驻留；这不是可以任意停顿和重试的弹性 FIFO。</p></div><VxmMetrics items={[["LOCAL", 'Q112–119'], ['GLOBAL', 'Q120 · 15 bit'], ['ROWS / WAVE', 4], ['RESERVED', 'Q121–127 inactive']]} /></header>
+    <header className="vxm-view-heading"><div><span>L2 · CONTROL & INSTRUCTION WAVE</span><h3>8 Sequential iMEM Queues → Resident Controller</h3><p>八路 96-bit 指令经独立译码和 3-entry FU 配置 FIFO 汇合。Slice 内一条 343-bit 配置波和一条 4-bit Execute 波分别逐行前进；本动画按已验证的 FP16 用例展示 C7–C15。</p></div><VxmMetrics items={[["LOCAL", '8 × 256 × 96 bit'], ['CONFIG FIFO', '3 / queue'], ['CONFIG WAVE', '343 bit × 4 rows'], ['EXECUTE WAVE', '4 bit × 4 rows']]} /></header>
     <Controls clock={clock} label={phase} />
     <div className="vxm-wave-board">
-      <div className="vxm-wave-sources">{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue}</b><small>ICU {112 + queue}</small><strong>{width} bit</strong></span>)}<span className="global"><b>GLOBAL</b><small>ICU 120</small><strong>15 bit</strong></span></div>
-      <div className="vxm-wave-path"><b className="wave-bus">REGISTERED FOUR-ROW WAVE →</b>{tiles.map((item) => <section key={item} className={`${clock.step === item ? 'active' : ''} ${clock.step > item ? 'resident' : ''}`}><span>T+{item}</span><strong>TILE {item}</strong><small>{clock.step < item ? 'waiting' : clock.step === item ? 'capture local + global' : 'resident configuration'}</small></section>)}<i className={clock.step === 5 ? 'active' : ''}>EXECUTE</i></div>
+      <div className="vxm-wave-sources">{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue}</b><small>96-bit iMEM</small><strong>{width}-bit Local</strong></span>)}<span className="global"><b>GLOBAL</b><small>shared bundle field</small><strong>15 bit</strong></span></div>
+      <div className="vxm-wave-path"><b className="wave-bus">CONFIG → EXECUTE · FOUR ROWS →</b>{tiles.map((item) => <section key={item} className={`${clock.step === item || clock.step - 5 === item ? 'active' : ''} ${clock.step > item ? 'resident' : ''}`}><span>ROW {item}</span><strong>TILE {item}</strong><small>{clock.step < item ? 'waiting' : clock.step === item ? 'capture 343-bit config' : clock.step - 5 === item ? '4-bit Execute' : 'resident configuration'}</small></section>)}<i className={clock.step >= 5 ? 'active' : ''}>{clock.step >= 5 ? `EXECUTE ROW ${clock.step - 5}` : 'EXECUTE'}</i></div>
     </div>
-    <div className="vxm-control-lower"><section><header>Local Queue → Mirrored Physical Stages</header>{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue} · {width}b</b><i>Stage {queue}</i><i>Stage {queue + 8}</i></span>)}</section><section className="vxm-controller-boundary"><header><b>lpu_vxm_instruction_controller</b><em>RTL IMPLEMENTED / INTEGRATION PENDING</em></header><div>{['IDLE', 'LOAD', 'RUN', 'WAIT_DONE'].map((state, index) => <span className={index === Math.min(3, clock.step) ? 'active' : ''} key={state}>{state}{index < 3 && <i>→</i>}</span>)}</div><p>Repeat / Interval Controller 单独实现，但 `lpu_vxm_slice` 当前没有实例化它，不能把这条状态机画入活动主控制路径。</p></section></div>
-    <aside className="vxm-warning"><b>Fixed schedule contract</b><span>配置或 Execute 未在指定周期被接受会触发 Fault；当前 Slice 没有 Local Superlane Instruction FIFO，也没有无限等待式动态反压。</span></aside>
+    <div className="vxm-control-lower"><section><header>Local Queue → Mirrored Physical Stages</header>{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue} · {width}b</b><i>Stage {queue}</i><i>Stage {queue + 8}</i></span>)}</section><section className="vxm-controller-boundary"><header><b>lpu_vxm_instruction_controller</b><em>INTEGRATED · 32-BIT REPEAT</em></header><div>{['IDLE', 'LOAD', 'RUN', 'WAIT_DONE'].map((state, index) => <span className={index === Math.min(3, clock.step) ? 'active' : ''} key={state}>{state}{index < 3 && <i>→</i>}</span>)}</div><p>Controller 在 Subsystem 中持有配置并独占 Execute 发射；配置加载不会隐式执行。重复执行需等待四行输出排空后再发下一次 Execute。</p></section></div>
+    <aside className="vxm-warning"><b>Fixed schedule contract</b><span>Config FIFO 在绝对期限前满载会触发 Fault；进入四行波形后每行固定相隔一拍，不能在下游行重试。当前 Program 用例验证的是 FP16 路径，不代表所有编码都已支持。</span></aside>
   </section>
 }
 
@@ -135,7 +158,7 @@ function StreamFormatView() {
   const clock = useAnimationClock(maxStep, 0, 0)
   const labels = format === 'FP32' ? ['WAIT', 'INPUT LOW16', 'INPUT HIGH16', 'OPERAND READY', 'OUTPUT LOW16', 'OUTPUT HIGH16', 'DONE'] : ['WAIT', 'INPUT 16', 'OPERAND READY', 'OUTPUT 16', 'DONE']
   return <section className="vxm-stream-view" data-vxm-view="stream-format">
-    <header className="vxm-view-heading"><div><span>L3 · STREAM INTERFACE</span><h3>Block {block} · Four Byte Streams × Eight Lanes</h3><p>每两个 Stage 共用一个 Stream Block。四条输入 Stream 分别承载 LHS/RHS 的低、高 Byte；FP32 使用相同 Stream 分两拍组装。</p></div><VxmMetrics items={[["BLOCKS / TILE", 8], ['STREAMS / BLOCK', 4], ['STREAMS / TILE', 32], ['STREAM WIDTH', '64 bit']]} /></header>
+    <header className="vxm-view-heading"><div><span>L3 · STREAM INTERFACE</span><h3>Block {block} · Four Byte Streams × Eight Lanes</h3><p>每两个 Stage 共用一个 Stream Block。四条输入 Stream 分别承载 LHS/RHS 的低、高 Byte；FP32 使用相同 Stream 分两拍组装。这里展示 Tile 格式能力；正式 Program 链目前只验证 FP16 Stream / Cast。</p></div><VxmMetrics items={[["BLOCKS / TILE", 8], ['STREAMS / BLOCK', 4], ['STREAMS / TILE', 32], ['STREAM WIDTH', '64 bit']]} /></header>
     <div className="vxm-format-toolbar"><div>{(['FP16', 'BF16', 'FP32'] as DataFormat[]).map((item) => <button key={item} className={format === item ? 'active' : ''} onClick={() => { setFormat(item); clock.reset() }}>{item}</button>)}</div><label>BLOCK<select name="vxm-stream-block" value={block} onChange={(event) => { setBlock(Number(event.target.value)); clock.reset() }}>{lanes.map((item) => <option key={item}>{item}</option>)}</select></label><label><input type="checkbox" name="vxm-ready-lo" checked={readyLo} onChange={(event) => setReadyLo(event.target.checked)} /> output_ready[{block * 2}]</label><label><input type="checkbox" name="vxm-ready-hi" checked={readyHi} onChange={(event) => setReadyHi(event.target.checked)} /> output_ready[{block * 2 + 1}]</label></div>
     <Controls clock={clock} label={`${format} · ${labels[clock.step]}`} />
     <div className="vxm-stream-assembly"><section><header><b>32 INPUT STREAMS</b><span>Block {block} uses S{block * 4}…S{block * 4 + 3}</span></header>{['LHS BYTE 0', 'LHS BYTE 1', 'RHS BYTE 0', 'RHS BYTE 1'].map((name, index) => <div className={clock.step === 1 || (format === 'FP32' && clock.step === 2) ? 'active' : ''} key={name}><b>S{block * 4 + index}</b><span>{name}</span><em>{lanes.map((lane) => <i key={lane}>L{lane}</i>)}</em></div>)}</section><div className="vxm-beat-assembler"><span className={clock.step === 1 ? 'active' : ''}><b>CYCLE 0</b>{format === 'FP32' ? 'LOW 16 bit' : `${format} 16 bit`}</span>{format === 'FP32' && <><i>↓</i><span className={clock.step === 2 ? 'active' : ''}><b>CYCLE 1</b>HIGH 16 bit</span></>}<i>↓</i><strong className={clock.step === (format === 'FP32' ? 3 : 2) ? 'active' : ''}>{format} OPERAND READY</strong><small>LHS / RHS phase states are independent and retain complete operands until the matching Chain Head request is accepted.</small></div><section className="vxm-stream-output"><header><b>FIXED OUTPUT PAIR</b><span>S{block * 2} + S{block * 2 + 1}</span></header><div className={clock.step === (format === 'FP32' ? 4 : 3) ? 'active' : ''}><b>{format === 'FP32' ? 'LOW16' : '16-bit Beat'}</b><span>8 lane bytes × two streams</span></div>{format === 'FP32' && <div className={clock.step === 5 ? 'active' : ''}><b>HIGH16</b><span>second serialized beat</span></div>}<footer className={readyLo && readyHi ? 'ready' : 'blocked'}>{readyLo && readyHi ? 'ATOMIC PAIR READY' : 'OUTPUT PENDING · both ready required'}</footer></section></div>
@@ -196,7 +219,7 @@ export default function VxmFunctionalExplorer({ block, current, nodes, onNavigat
   useEffect(() => setView(viewForNode(current)), [current.id, current.nodeType])
   const open = (suffix: string) => {
     const node = findNode(nodes, block.id, suffix)
-    if (node) node.childIds.length ? onNavigate(node.id) : onSelectNode(node.id)
+    if (node) { onSelectNode(node.id); onNavigate(node.id) }
   }
   const openTile = (tile: number) => {
     const node = findNode(nodes, block.id, `:tiles:tile:${tile}`)
@@ -208,9 +231,10 @@ export default function VxmFunctionalExplorer({ block, current, nodes, onNavigat
     if (node) onSelectNode(node.id)
   }
   return <div className="vxm-explorer" data-vxm-root={current.id}>
-    <header className="vxm-hero"><div><span>AUTHORITATIVE VMODEL MAIN · 2ec0824c2b5a</span><h2>{block.displayName} · Interactive VXM Architecture</h2><p>从一个 Slice 下钻到四个 Superlane、16×8 执行阵列、Lane Chain、Stream 格式、Basic/Special ALU 与私有 LUT。</p></div><div className="vxm-status-stack"><b>RTL CONFIRMED</b><span>lpu_top.u_vxm · one Slice</span><i>4 Tile · 32 Lane · 512 positions</i></div></header>
+    <header className="vxm-hero"><div><span>LOCAL RTL · CURRENT WORKSPACE</span><h2>{block.displayName} · Interactive VXM Architecture</h2><p>从一个 Slice 下钻到四个 Superlane、16×8 执行阵列、Lane Chain、Stream 格式、Basic/Special ALU 与私有 LUT。</p></div><div className="vxm-status-stack"><b>RTL STRUCTURE CONFIRMED</b><span>u_vxm_subsystem.u_execution · one Slice</span><i>4 Tile · 32 Lane · 512 positions</i></div></header>
     <nav className="vxm-tabs" aria-label="VXM architecture views">{viewLabels.map(([id, label]) => <button key={id} className={view === id ? 'active' : ''} onClick={() => setView(id)}>{label}</button>)}</nav>
     {view === 'overview' && <OverviewView open={open} />}
+    {view === 'program' && <ProgramView current={current} open={open} />}
     {view === 'control' && <ControlView />}
     {view === 'tile' && <TileArrayView selectedTile={selectedTile} onTile={openTile} onStage={openStage} />}
     {view === 'lane' && <LaneChainView />}
@@ -218,6 +242,6 @@ export default function VxmFunctionalExplorer({ block, current, nodes, onNavigat
     {view === 'alu' && <AluView />}
     {view === 'lut' && <LutView />}
     {view === 'bridge' && <BridgeView />}
-    <section className="vxm-evidence-panel"><div><span>ACTIVE IN CURRENT SLICE</span><b>4 Tile Execution · 4 Tile LUT · 8 Local + 1 Global Wave · Stream Bridge · Basic/Special ALU</b></div><div><span>IMPLEMENTED / INTEGRATION PENDING</span><b>lpu_vxm_instruction_controller · Repeat / Interval path</b></div><div><span>INTERFACE / TOP TIE-OFF</span><b>LUT Configuration + Write valid = 0 at lpu_top</b></div><div><span>RESERVED / FAULT</span><b>Reserved format/chain · READ_BITS_8 unsupported by Tile · active_width not interpreted as lane gating</b></div><button onClick={() => onSelectNode(current.id)}>打开当前节点 Inspector</button></section>
+    <section className="vxm-evidence-panel"><div><span>ACTIVE IN CURRENT SLICE</span><b>4 Tile Execution · 4 Tile LUT · 343-bit Config + 4-bit Execute Wave · Stream Bridge · Basic/Special ALU</b></div><div><span>INTEGRATED · TESTED FP16 PATH</span><b>8 sequential iMEM queues · 32-bit Repeat Controller · separate Config / Execute</b></div><div><span>INTERFACE / TOP TIE-OFF</span><b>LUT Configuration + Write valid = 0 at lpu_top</b></div><div><span>RESERVED / FAULT</span><b>Reserved format/chain · READ_BITS_8 unsupported by Tile · active_width not interpreted as lane gating</b></div><button onClick={() => onSelectNode(current.id)}>打开当前节点 Inspector</button></section>
   </div>
 }

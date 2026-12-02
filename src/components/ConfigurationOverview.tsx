@@ -204,11 +204,8 @@ interface MemFuData extends Record<string, unknown> {
 
 interface SxmFuData extends Record<string, unknown> {
   name: string
-  tiles: number
-  planes: number
-  rows: number
-  lanes: number
-  streamsPerDirection: number
+  sources: number
+  slots: number
   programBoundary: ConfigurationOverviewModel['programLoad']['endpointBoundaries'][number]
 }
 
@@ -295,24 +292,19 @@ const MemFuNode = memo(({ data }: NodeProps<Node<MemFuData>>) => {
 MemFuNode.displayName = 'MemFuNode'
 
 const SxmFuNode = memo(({ data }: NodeProps<Node<SxmFuData>>) => {
-  const logicalCells = data.rows * data.lanes
   return <article className="lpu-fu-node lpu-sxm-fu" data-fu-kind="sxm">
     <FuHandles />
-    <Handle className="lpu-topology-handle" id="left-upper" type="target" position={Position.Left} style={{ top: '34%' }} />
-    <Handle className="lpu-topology-handle" id="left-lower" type="target" position={Position.Left} style={{ top: '66%' }} />
-    <header><div><span>SXM</span><strong>{data.name}</strong></div><b>EXECUTION CONFIRMED</b></header>
-    <div className="lpu-not-integrated-strip">PROGRAM LOAD · BOUNDARY CONNECTED · ENDPOINT NOT INTEGRATED</div>
-    <ProgramBoundaryChain boundary={data.programBoundary} />
-    <div className="lpu-sxm-control">TRANSPOSE / PERMUTE CONTROL</div>
-    <div className="lpu-control-arrow">↓ CONTROL FLOW</div>
-    <div className="lpu-sxm-tiles">{Array.from({ length: data.tiles }, (_, tile) => <section key={tile}>
-      <header>TILE / SUPERLANE {tile}</header>
-      <small>{data.planes} planes × {data.rows} rows × {data.lanes} byte lanes</small>
-      <div className="lpu-sxm-planes">{Array.from({ length: data.planes }, (_, plane) => <div key={plane}>
-        <b>P{plane}</b><span style={{ gridTemplateColumns: `repeat(${data.lanes}, 1fr)` }}>{Array.from({ length: logicalCells }, (_, cell) => <i key={cell} />)}</span>
-      </div>)}</div>
-    </section>)}</div>
-    <footer>{data.streamsPerDirection} Streams / Tile / Direction · Plane/Row/Lane are logical buffer axes</footer>
+    <header><div><span>SXM · NATIVE PROGRAM PATH</span><strong>{data.name}</strong></div><b>FORMAL FU CLUSTER · INTEGRATED</b></header>
+    <div className="lpu-not-integrated-strip">R6 OUTER LOCAL → TARGET 5 CTRL / TARGET 6 EXEC · 2 × 64-EVENT CALENDARS</div>
+    <div className="lpu-sxm-triangle-flow">
+      <section className="lpu-sxm-triangle-core"><header>Native ROW Core</header><small>CAP → P → RUN · {data.sources} sources · {data.slots} slots</small><div>{Array.from({ length: data.sources }, (_, source) => <span key={source}><b>S{source}</b>{Array.from({ length: source + 1 }, (_, slot) => <i key={slot} title={`S${source} slot ${slot}`} />)}</span>)}</div></section>
+      <em>→</em>
+      <section><header>Shared Storage</header><small>10 × 8×8×32-bit slots / Hemisphere</small></section>
+      <em>→</em>
+      <section><header>Stream Boundary</header><small>MEM ↔ SXM ↔ MXM</small></section>
+    </div>
+    <div className="lpu-sxm-test-boundary"><strong>Separate batch WriteTap</strong><span>lpu_sxm_subsystem · independent path</span><small>not the native Program endpoint</small></div>
+    <footer>Unconsumed pass-through streams gain one registered cycle at the SXM boundary. Older cross-FU static schedules need separate regression.</footer>
   </article>
 })
 SxmFuNode.displayName = 'SxmFuNode'
@@ -335,9 +327,9 @@ const VxmFuNode = memo(({ data }: NodeProps<Node<VxmFuData>>) => {
     <Handle className="lpu-topology-handle" id="left-west" type="target" position={Position.Left} style={{ top: '32%' }} />
     <Handle className="lpu-topology-handle" id="left-east" type="target" position={Position.Left} style={{ top: '68%' }} />
     <header><div><span>VXM</span><strong>{data.name}</strong></div><b>RTL CONFIRMED</b></header>
-    <div className="lpu-not-integrated-strip">PROGRAM LOAD · CENTRAL DIRECT BOUNDARY CONNECTED · ENDPOINT NOT INTEGRATED</div>
+    <div className="lpu-not-integrated-strip">PROGRAM LOAD · CENTRAL DIRECT · FP16 COMPLETE-CHAIN PATH INTEGRATED</div>
     <ProgramBoundaryChain boundary={data.programBoundary} />
-    <div className="lpu-vxm-control">VECTOR CONTROL · 8 LOCAL CONFIG QUEUES → 16 MIRRORED STAGES</div>
+    <div className="lpu-vxm-control">8 SEQUENTIAL iMEM QUEUES → RESIDENT CONTROLLER → CONFIG / EXECUTE WAVES</div>
     <div className="lpu-control-arrow">↓ CONFIGURATION / EXECUTE</div>
     <div className="lpu-vxm-tiles">{Array.from({ length: data.tiles }, (_, tile) => <section key={tile}>
       <header>TILE / SUPERLANE {tile}</header>
@@ -375,11 +367,8 @@ function buildLpuTopologyModel(model: ConfigurationOverviewModel) {
     streamRegisterStatus: model.memArray.streamRegisterStatus ?? 'needs-review',
   }
   const sxmData = {
-    tiles: unitCount(model, 'sxm', 'sxm-tiles', 4),
-    planes: unitCount(model, 'sxm', 'sxm-planes', 2),
-    rows: unitCount(model, 'sxm', 'sxm-rows', 8),
-    lanes: unitCount(model, 'sxm', 'sxm-lanes', 8),
-    streamsPerDirection: unitCount(model, 'sxm', 'sxm-streams', 32),
+    sources: unitCount(model, 'sxm', 'sxm-triangle-sources', 4),
+    slots: unitCount(model, 'sxm', 'sxm-triangle-slots', 10),
     programBoundary: model.programLoad.endpointBoundaries.find((item) => item.id === 'sxm')!,
   }
   const vxmData = {
@@ -396,16 +385,16 @@ function buildLpuTopologyModel(model: ConfigurationOverviewModel) {
     backendBanks: unitCount(model, 'mxm', 'mxm-backend-banks', 8),
   }
   const nodes: Node[] = [
-    { id: 'hemisphere-west', type: 'lpuHemisphereFrame', position: { x: 0, y: 0 }, style: { width: 8500, height: 1100 }, data: { name: 'WEST · UPPER ROW', summary: '2 parallel MXM → SXM → MEM → Central VXM' }, draggable: false, selectable: false, zIndex: -2 },
-    { id: 'hemisphere-east', type: 'lpuHemisphereFrame', position: { x: 0, y: 1200 }, style: { width: 8500, height: 1100 }, data: { name: 'EAST · LOWER ROW', summary: '2 parallel MXM → SXM → MEM → Central VXM' }, draggable: false, selectable: false, zIndex: -2 },
+    { id: 'hemisphere-west', type: 'lpuHemisphereFrame', position: { x: 0, y: 0 }, style: { width: 8500, height: 1100 }, data: { name: 'WEST · UPPER ROW', summary: '2 parallel MXM ↔ SXM registered transport ↔ MEM · T/P issue integrated' }, draggable: false, selectable: false, zIndex: -2 },
+    { id: 'hemisphere-east', type: 'lpuHemisphereFrame', position: { x: 0, y: 1200 }, style: { width: 8500, height: 1100 }, data: { name: 'EAST · LOWER ROW', summary: '2 parallel MXM ↔ SXM registered transport ↔ MEM · T/P issue integrated' }, draggable: false, selectable: false, zIndex: -2 },
     { id: 'mxm-west-0', type: 'lpuMxmFu', position: { x: 100, y: 180 }, style: { width: 1260, height: 370 }, data: { name: 'MXM WEST 0', localIndex: 0, ...mxmData }, draggable: false, selectable: false },
     { id: 'mxm-west-1', type: 'lpuMxmFu', position: { x: 100, y: 660 }, style: { width: 1260, height: 370 }, data: { name: 'MXM WEST 1', localIndex: 1, ...mxmData }, draggable: false, selectable: false },
-    { id: 'sxm-west', type: 'lpuSxmFu', position: { x: 1550, y: 200 }, style: { width: 1700, height: 620 }, data: { name: 'SXM WEST', ...sxmData }, draggable: false, selectable: false },
-    { id: 'mem-west', type: 'lpuMemFu', position: { x: 3400, y: 200 }, style: { width: 5000, height: 600 }, data: { name: 'MEM WEST', relayPrefix: 'W', relayStages: model.programLoad.relay.stages, clusterAdapter: model.programLoad.relay.clusterAdapter, ...memData }, draggable: false, selectable: false },
+    { id: 'mem-west', type: 'lpuMemFu', position: { x: 1550, y: 200 }, style: { width: 5000, height: 600 }, data: { name: 'MEM WEST', relayPrefix: 'W', relayStages: model.programLoad.relay.stages, clusterAdapter: model.programLoad.relay.clusterAdapter, ...memData }, draggable: false, selectable: false },
+    { id: 'sxm-west', type: 'lpuSxmFu', position: { x: 6720, y: 240 }, style: { width: 1600, height: 520 }, data: { name: 'SXM WEST · T/P PROGRAM FRONTEND', ...sxmData }, draggable: false, selectable: false },
     { id: 'mxm-east-0', type: 'lpuMxmFu', position: { x: 100, y: 1380 }, style: { width: 1260, height: 370 }, data: { name: 'MXM EAST 0', localIndex: 0, ...mxmData }, draggable: false, selectable: false },
     { id: 'mxm-east-1', type: 'lpuMxmFu', position: { x: 100, y: 1860 }, style: { width: 1260, height: 370 }, data: { name: 'MXM EAST 1', localIndex: 1, ...mxmData }, draggable: false, selectable: false },
-    { id: 'sxm-east', type: 'lpuSxmFu', position: { x: 1550, y: 1400 }, style: { width: 1700, height: 620 }, data: { name: 'SXM EAST', ...sxmData }, draggable: false, selectable: false },
-    { id: 'mem-east', type: 'lpuMemFu', position: { x: 3400, y: 1400 }, style: { width: 5000, height: 600 }, data: { name: 'MEM EAST', relayPrefix: 'E', relayStages: model.programLoad.relay.stages, clusterAdapter: model.programLoad.relay.clusterAdapter, ...memData }, draggable: false, selectable: false },
+    { id: 'mem-east', type: 'lpuMemFu', position: { x: 1550, y: 1400 }, style: { width: 5000, height: 600 }, data: { name: 'MEM EAST', relayPrefix: 'E', relayStages: model.programLoad.relay.stages, clusterAdapter: model.programLoad.relay.clusterAdapter, ...memData }, draggable: false, selectable: false },
+    { id: 'sxm-east', type: 'lpuSxmFu', position: { x: 6720, y: 1440 }, style: { width: 1600, height: 520 }, data: { name: 'SXM EAST · T/P PROGRAM FRONTEND', ...sxmData }, draggable: false, selectable: false },
     { id: 'vxm-central', type: 'lpuVxmFu', position: { x: 8700, y: 1140 }, style: { width: 3100, height: 580 }, data: { name: 'VXM CENTRAL · ON-CHIP BISECTION', ...vxmData }, draggable: false, selectable: false },
   ]
   const streamEdge = (id: string, source: string, target: string, label: string): Edge => ({
@@ -419,14 +408,12 @@ function buildLpuTopologyModel(model: ConfigurationOverviewModel) {
     labelBgPadding: [10, 6], labelBgBorderRadius: 0,
   })
   const edges = [
-    { ...streamEdge('stream-west-mxm0-sxm', 'mxm-west-0', 'sxm-west', 'SRF · MXM0 ↔ SXM'), targetHandle: 'left-upper' },
-    { ...streamEdge('stream-west-mxm1-sxm', 'mxm-west-1', 'sxm-west', 'SRF · MXM1 ↔ SXM'), targetHandle: 'left-lower' },
-    streamEdge('stream-west-sxm-mem', 'sxm-west', 'mem-west', 'SRF · SXM ↔ MEM'),
+    streamEdge('stream-west-mxm0-mem', 'mxm-west-0', 'mem-west', 'TRANSPARENT FU-CLUSTER BOUNDARY · NOT TRIANGLE EXECUTION'),
+    streamEdge('stream-west-mxm1-mem', 'mxm-west-1', 'mem-west', 'TRANSPARENT FU-CLUSTER BOUNDARY · NOT TRIANGLE EXECUTION'),
     { ...streamEdge('stream-west-mem-vxm', 'mem-west', 'vxm-central', 'SRF · MEM West ↔ VXM'), targetHandle: 'left-west' },
     { ...streamEdge('stream-east-mem-vxm', 'mem-east', 'vxm-central', 'SRF · MEM East ↔ VXM'), targetHandle: 'left-east' },
-    streamEdge('stream-east-sxm-mem', 'sxm-east', 'mem-east', 'SRF · SXM ↔ MEM'),
-    { ...streamEdge('stream-east-mxm0-sxm', 'mxm-east-0', 'sxm-east', 'SRF · MXM0 ↔ SXM'), targetHandle: 'left-upper' },
-    { ...streamEdge('stream-east-mxm1-sxm', 'mxm-east-1', 'sxm-east', 'SRF · MXM1 ↔ SXM'), targetHandle: 'left-lower' },
+    streamEdge('stream-east-mxm0-mem', 'mxm-east-0', 'mem-east', 'TRANSPARENT FU-CLUSTER BOUNDARY · NOT TRIANGLE EXECUTION'),
+    streamEdge('stream-east-mxm1-mem', 'mxm-east-1', 'mem-east', 'TRANSPARENT FU-CLUSTER BOUNDARY · NOT TRIANGLE EXECUTION'),
   ]
   return { nodes, edges, fuCount: 9 }
 }
@@ -435,7 +422,7 @@ function ConfigurationCanvas({ model }: { model: ConfigurationOverviewModel }) {
   const topology = useMemo(() => buildLpuTopologyModel(model), [model])
   return <section className="configuration-section configuration-visualization">
     <div className="configuration-section-heading configuration-panorama-heading"><div><span>LPU RESOURCE / CONTROL TOPOLOGY</span><h2>完整 LPU 组织 · 上排 West / 下排 East · 9 FU Instances</h2></div><div className="configuration-panorama-help"><strong>滚轮缩放 · 拖拽平移</strong><small>使用左下角 FIT 恢复全局视角</small></div></div>
-    <div className="configuration-topology-facts"><strong>{topology.fuCount} RTL FU INSTANCES</strong><span>UPPER · WEST</span><span>LOWER · EAST</span><span>2 MEM</span><span>2 SXM</span><span>4 MXM</span><span>1 CENTRAL VXM</span><span>14 PROGRAM RELAYS</span><span>MXM pairs are parallel, not serial</span></div>
+    <div className="configuration-topology-facts"><strong>{topology.fuCount} ARCHITECTURAL FU POSITIONS</strong><span>UPPER · WEST</span><span>LOWER · EAST</span><span>2 MEM</span><span>4 SXM T/P iMEMs · ISSUE ONLY</span><span>4 MXM</span><span>1 CENTRAL VXM</span><span>14 PROGRAM RELAYS</span><span>MXM pairs are parallel, not serial</span></div>
     <div className="configuration-palette"><span><i className="resource-storage" />Buffer / Storage</span><span><i className="resource-interface" />Interface / Stream</span><span><i className="resource-compute" />Compute</span><span><i className="resource-control" />Control / Decode</span><span><b>↔</b>Bidirectional data stream</span></div>
     <div className="configuration-panorama-flow configuration-lpu-topology-flow configuration-reactflow" data-configuration-mode="lpu" data-hemisphere-layout="stacked-rows" data-lpu-fu-count={topology.fuCount}>
       <ReactFlow nodes={topology.nodes} edges={topology.edges} nodeTypes={lpuTopologyNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} minZoom={0.08} maxZoom={2.8} fitView fitViewOptions={{ padding: 0.025, maxZoom: 0.46 }} proOptions={{ hideAttribution: true }} colorMode="light">
@@ -444,7 +431,7 @@ function ConfigurationCanvas({ model }: { model: ConfigurationOverviewModel }) {
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>
-    <p className="configuration-panorama-note">整张图按双排资源带组织：上排是 West Hemisphere，下排是 East Hemisphere，两个半球在中央 VXM 汇合。青色双向边表示 SRF Stream 数据通路。本图专注资源规模与组成；可交互的 FU Frontend 入口及其内部指令链路位于 Physical Architecture 视图。</p>
+    <p className="configuration-panorama-note">上排 West、下排 East，每个半区各有 T/P 两条 96-bit iMEM 指令链。R6 装载后可向顶层发射，T/P 数值执行器与 SRF 注入未集成；旧 ROW、raw416 和 batch WriteTap 是独立路径。专用 MEM 指令由 SXM_MEM_BANK_MASK 按全局 Bank Queue ID 选择，默认全零，不占用物理 Bank；对角线 SRAM 执行器尚未实现。</p>
   </section>
 }
 
@@ -461,14 +448,14 @@ function ProgramLoadRelayOverview({ model }: { model: ConfigurationOverviewModel
     <p>{relay.groupsPerHemisphere} Group / Hemisphere · {relay.groupsPerRelay} Group / Relay · {relay.slicesPerGroup} Slice / Group · {relay.banksPerSlice} Bank / Slice。Relay 0–5 each cover 16 Banks; Relay 6 covers the final 8 Banks.</p>
     <div className="program-relay-chains">{chain('W')}{chain('E')}</div>
     <div className="program-relay-adapter"><strong>14 INDEPENDENT MEM LOCAL PROGRAM PORTS</strong><span>{relay.clusterAdapter}</span></div>
-    <div className="program-relay-bypass"><strong>CENTER VXM · DIRECT BOUNDARY</strong><span>{relay.vxmBypass}</span><strong>R6 OUTER LOCAL · SXM BOUNDARY</strong><span>{relay.peripheralForward}</span></div>
+    <div className="program-relay-bypass"><strong>CENTER VXM · DIRECT PROGRAM ENDPOINT</strong><span>{relay.vxmBypass}</span><strong>R6 OUTER LOCAL · SXM BOUNDARY</strong><span>{relay.peripheralForward}</span></div>
     <div className="program-endpoint-lifecycle" aria-label="SXM and VXM Program Load boundary lifecycle">
       {model.programLoad.endpointBoundaries.map((boundary) => <article key={boundary.id} data-status={boundary.status}>
         <header><strong>{boundary.name}</strong><b>{boundary.boundaryStatus}</b></header>
         <p>{boundary.route}</p>
         <div><span>{boundary.boundary}</span><em>{boundary.ready}</em><em>{boundary.commit}</em></div>
-        <i>MISSING · {boundary.missingAdapter}</i>
-        <footer>{boundary.frontendStatus} · independent module evidence only</footer>
+        {boundary.status !== 'rtl-confirmed' && <i>MISSING · {boundary.missingAdapter}</i>}
+        <footer>{boundary.frontendStatus}</footer>
       </article>)}
     </div>
     <div className="program-reset-lifecycle" data-status={model.programLoad.resetLifecycle.status}>

@@ -19,6 +19,11 @@ const physicalArchitectureRulesPath = path.join(dataDirectory, 'physical-archite
 const distDirectory = path.join(appRoot, 'dist')
 
 let config = JSON.parse(await fs.readFile(configPath, 'utf8'))
+const isaSourceRoots = {
+  VMODEL: path.resolve(appRoot, '..', 'FTLPU-VMODEL-main'),
+  CMODEL: path.resolve(appRoot, '..', 'FTLPU-CMODEL-clock'),
+  SOFTWARE: path.resolve(appRoot, '..', 'FTLPU-SOFTWARE-main'),
+}
 let snapshot = null
 let savedConfigurationOverview = null
 let metadata = { schemaVersion: 1, modules: {} }
@@ -235,6 +240,32 @@ const server = http.createServer(async (request, response) => {
         absolutePath: sourcePath,
         focusLine: requestedLine,
         startLine: start,
+        lines: lines.slice(start - 1, end).map((line, index) => ({ number: start + index, text: line })),
+      })
+    }
+    if (request.method === 'GET' && url.pathname === '/api/isa-source') {
+      const repo = url.searchParams.get('repo') ?? ''
+      const relativeFile = url.searchParams.get('file') ?? ''
+      const requestedLine = Number.parseInt(url.searchParams.get('line') ?? '', 10)
+      const root = isaSourceRoots[repo]
+      if (!root || !relativeFile || path.isAbsolute(relativeFile) || !Number.isInteger(requestedLine) || requestedLine < 1) {
+        return jsonResponse(response, 400, { error: 'Invalid ISA source request.' })
+      }
+      const sourcePath = path.resolve(root, relativeFile)
+      if (!sourcePath.startsWith(`${root}${path.sep}`) || !/\.(sv|svh|cpp|hpp|h|cc|md|txt)$/i.test(sourcePath)) {
+        return jsonResponse(response, 403, { error: 'ISA source path is outside the allowed files.' })
+      }
+      const realRoot = await fs.realpath(root)
+      const realSource = await fs.realpath(sourcePath)
+      if (!realSource.startsWith(`${realRoot}${path.sep}`)) {
+        return jsonResponse(response, 403, { error: 'ISA source path is outside the allowed files.' })
+      }
+      const lines = (await fs.readFile(realSource, 'utf8')).split(/\r?\n/)
+      if (requestedLine > lines.length) return jsonResponse(response, 404, { error: 'Source line is unavailable.' })
+      const start = Math.max(1, requestedLine - 3)
+      const end = Math.min(lines.length, requestedLine + 5)
+      return jsonResponse(response, 200, {
+        repo, file: relativeFile, focusLine: requestedLine, startLine: start,
         lines: lines.slice(start - 1, end).map((line, index) => ({ number: start + index, text: line })),
       })
     }

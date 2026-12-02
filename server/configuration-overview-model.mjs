@@ -89,8 +89,8 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
   const qctlRegionDepth = resolved(moduleParameter(snapshot, 'lpu_qctl_global_subsystem', 'REGION_DEPTH'), null, 'lpu_qctl_global_subsystem.REGION_DEPTH')
   const qctlRelayBufferDepth = resolved(moduleParameter(snapshot, 'lpu_qctl_global_subsystem', 'RELAY_BUFFER_DEPTH'), null, 'lpu_qctl_global_subsystem.RELAY_BUFFER_DEPTH')
   const qctlQueueEntryLimit = resolved(moduleParameter(snapshot, 'lpu_qctl_global_subsystem', 'QUEUE_ENTRY_LIMIT'), null, 'lpu_qctl_global_subsystem.QUEUE_ENTRY_LIMIT')
-  const qctlRelayCount = resolved(globalParameter(snapshot, 'QCTL_RELAY_COUNT', 'rtl/icu/lpu_qctl_pkg.sv'), null, 'QCTL_RELAY_COUNT')
-  const qctlRelayCountPerHemisphere = resolved(globalParameter(snapshot, 'QCTL_RELAY_COUNT_PER_HEMISPHERE', 'rtl/icu/lpu_qctl_pkg.sv'), null, 'QCTL_RELAY_COUNT_PER_HEMISPHERE')
+  const qctlRelayCount = resolved(globalParameter(snapshot, 'QCTL_RELAY_COUNT', 'rtl/icu/icu_qctl/lpu_qctl_pkg.sv'), null, 'QCTL_RELAY_COUNT')
+  const qctlRelayCountPerHemisphere = resolved(globalParameter(snapshot, 'QCTL_RELAY_COUNT_PER_HEMISPHERE', 'rtl/icu/icu_qctl/lpu_qctl_pkg.sv'), null, 'QCTL_RELAY_COUNT_PER_HEMISPHERE')
   const qctlEventDepth = resolved(moduleParameter(snapshot, 'lpu_qctl_global_subsystem', 'EVENT_DEPTH'), null, 'lpu_qctl_global_subsystem.EVENT_DEPTH')
   const useNativeMemParameter = moduleParameter(snapshot, 'lpu_top', 'USE_NATIVE_MEM')
   const relayDefinition = snapshot.modules?.find((item) => item.name === 'lpu_program_distribute_relay')
@@ -98,7 +98,7 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
   const distributionNetworkDefinition = snapshot.modules?.find((item) => item.name === 'lpu_program_distribute_system')
   const topDefinition = snapshot.modules?.find((item) => item.name === 'lpu_top')
   const clusterDefinition = snapshot.modules?.find((item) => item.name === 'lpu_fu_subsystem_cluster')
-  const sxmSubsystemDefinition = snapshot.modules?.find((item) => item.name === 'lpu_sxm_subsystem')
+  const sxmSubsystemDefinition = snapshot.modules?.find((item) => item.name === 'lpu_sxm_tp_program_frontend')
   const vxmSubsystemDefinition = snapshot.modules?.find((item) => item.name === 'lpu_vxm_subsystem')
   const requiredProgramPorts = ['program_valid_i', 'program_ready_o', 'program_control_i', 'program_destination_i', 'program_address_i', 'program_data_i', 'program_strb_i', 'program_last_i', 'program_error_o']
   const hasProgramBoundary = (definition) => requiredProgramPorts.every((port) => definition?.ports?.some((item) => item.name === port))
@@ -106,7 +106,7 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
     const instance = clusterDefinition?.instances?.find((item) => item.name === instanceName)
     return requiredProgramPorts.every((port) => instance?.connections?.some((item) => item.port === port))
   }
-  const sxmBoundaryConnected = hasProgramBoundary(sxmSubsystemDefinition) && hasConnectedProgramBoundary('u_sxm_subsystem')
+  const sxmBoundaryConnected = hasProgramBoundary(sxmSubsystemDefinition) && hasConnectedProgramBoundary('u_sxm_tp_frontend')
   const vxmBoundaryConnected = hasProgramBoundary(vxmSubsystemDefinition) && hasConnectedProgramBoundary('u_vxm_subsystem')
   const networkIntegrated = topDefinition?.instances?.some((item) => item.name === 'u_program_distribute_system' && item.moduleName === 'lpu_program_distribute_system') ?? false
   const relayChainIntegrated = distributionNetworkDefinition?.instances?.some((item) => item.moduleName === 'lpu_program_distribute_relay_chain') ?? false
@@ -188,11 +188,11 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
   const summary = [
     { id: 'hemisphere', label: 'Hemispheres', total: hemispheres.value, perHemisphere: 1, availability: 'Enabled', status: hemispheres.evidence.status, evidence: [hemispheres.evidence] },
     { id: 'mem', label: 'MEM', total: memCount, perHemisphere: 1, availability: 'Enabled', status: 'rtl-confirmed', evidence: [hemispheres.evidence] },
-    { id: 'sxm', label: 'SXM', total: sxmTotal, perHemisphere: Number.isFinite(sxmTotal) && Number.isFinite(hemispheres.value) ? sxmTotal / hemispheres.value : null, availability: 'Enabled', status: sxmCount.evidence.status, evidence: [sxmCount.evidence] },
+    { id: 'sxm', label: 'SXM T/P Program Frontend', total: sxmTotal, perHemisphere: Number.isFinite(sxmTotal) && Number.isFinite(hemispheres.value) ? sxmTotal / hemispheres.value : null, availability: 'T/P issue integrated; executor absent', status: 'rtl-confirmed', evidence: [sxmCount.evidence, source('rtl/core/lpu_fu_subsystem_cluster.sv', 509, 'u_sxm_tp_frontend', 'one T/P frontend per Hemisphere'), source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 73, 'gen_tp[0:1]', 'two private 96-bit iMEMs per Hemisphere')] },
     { id: 'mxm', label: 'MXM', total: mxmTotal, perHemisphere: Number.isFinite(mxmTotal) && Number.isFinite(hemispheres.value) ? mxmTotal / hemispheres.value : null, availability: 'Enabled', status: mxmCount.evidence.status, evidence: [mxmCount.evidence] },
     { id: 'vxm', label: 'VXM', total: vxmTotal, perHemisphere: null, availability: 'Enabled', status: 'rtl-confirmed', evidence: [instanceSource(snapshot, 'lpu_fu_subsystem_cluster', 'u_vxm_subsystem', 'u_vxm_subsystem', 'single central VXM subsystem')] },
     { id: 'fu-control', label: 'FU-local Control Domains', total: localControlDomains, perHemisphere: null, availability: 'Distributed', status: 'architecture-inferred', evidence: [instanceSource(snapshot, 'lpu_fu_subsystem_cluster', 'gen_hemisphere', 'FU-local subsystem control', 'MEM, MXM and SXM are organized per hemisphere; VXM is a single central subsystem')] },
-    { id: 'local-queue', label: 'MXM FU-local Stream Paths', total: confirmedLocalStreams, perHemisphere: Number.isFinite(confirmedLocalStreams) && Number.isFinite(hemispheres.value) ? confirmedLocalStreams / hemispheres.value : null, availability: '20 MXM streams · direct native-port issue', status: 'rtl-confirmed', evidence: [instanceSource(snapshot, 'lpu_mxm_subsystem', 'gen_frontend', 'five generated MXM local frontends', '5 per MXM'), source('rtl/mxm/icu/lpu_mxm_macro_frontend.sv', 1, 'lpu_mxm_macro_frontend', 'Macro Scheduler drives the native command ready/valid boundary directly; no post-Scheduler Instruction Queue')] },
+    { id: 'local-queue', label: 'MXM FU-local Stream Paths', total: confirmedLocalStreams, perHemisphere: Number.isFinite(confirmedLocalStreams) && Number.isFinite(hemispheres.value) ? confirmedLocalStreams / hemispheres.value : null, availability: '20 MXM streams · direct native-port issue', status: 'rtl-confirmed', evidence: [instanceSource(snapshot, 'lpu_mxm_subsystem', 'gen_frontend', 'five generated MXM local frontends', '5 per MXM'), source('rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv', 1, 'lpu_mxm_macro_frontend', 'Macro Scheduler drives the native command ready/valid boundary directly; no post-Scheduler Instruction Queue')] },
     { id: 'mem-bank-queue', label: 'MEM Bank-local Direct Issue Paths', total: memLocalIssuePathsSystem, perHemisphere: banksPerMem, availability: 'Global 0..207 → local 0..103', status: 'rtl-confirmed', evidence: [memBankCount.evidence, source('rtl/mem/lpu_mem_subsystem.sv', 192, 'gen_bank_frontend[*].u_frontend', '104 bank-local Frontends per hemisphere; Scheduler outputs feed the lane adapter directly')] },
     { id: 'program-load-relay', label: 'Program Load Relay Stages', total: relayTotalStages, perHemisphere: relayCountPerHemisphere, availability: relayIntegrated ? 'Integrated' : 'Needs Review', status: relayIntegrated ? 'rtl-confirmed' : 'needs-review', evidence: [source(distributionNetworkDefinition?.file ?? 'rtl/program_load/lpu_program_distribute_system.sv', distributionNetworkDefinition?.instances?.find((item) => item.moduleName === 'lpu_program_distribute_relay_chain')?.line ?? 255, 'gen_relay_chain[0:1].u_program_relay_chain', 'Distribution System instantiates East + West chains and each chain generates seven Relay stages', relayIntegrated ? 'rtl-confirmed' : 'needs-review'), source('handoff/latest-rtl-change.md', 1, 'Relay-local Program Port handoff', '14 Distribution handshakes and one-Hemisphere seven-way iMEM writes verified', 'rtl-confirmed')] },
     { id: 'mem-local-program-port', label: 'MEM Local Program Ports', total: relayTotalStages, perHemisphere: relayCountPerHemisphere, availability: 'Independent Valid / Ready', status: relayIntegrated ? 'rtl-confirmed' : 'needs-review', evidence: [source('rtl/program_load/lpu_program_distribute_system.sv', 18, 'mem_program_*', 'PROGRAM_RELAY_PORT_COUNT independent MEM Program ports', relayIntegrated ? 'rtl-confirmed' : 'needs-review'), source('rtl/mem/lpu_mem_subsystem.sv', 23, 'program_valid_i / program_ready_o', 'PROGRAM_PORT_COUNT independent MEM Subsystem ports', relayIntegrated ? 'rtl-confirmed' : 'needs-review')] },
@@ -229,10 +229,10 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
     {
       id: 'mxm', name: 'MXM', fu: 'mxm', instanceCount: mxmTotal, status: 'rtl-confirmed', evidence: [mxmCount.evidence],
       units: [
-        unit('mxm-local-stream-paths', 'Five FU-local Macro Frontend Paths', 'frontend-direct-issue', 'control', 5, 'Load + Compute + Dequant + Param Load + Backend', source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'gen_frontend[0:4]', 'Five generated stream-local Frontends'), 'rtl-confirmed', 'Each stream owns local iMEM, Fetch, Word FIFO, an independent instance of the shared Decoder architecture, Context FIFO and stream-specific Scheduler.'),
-        unit('mxm-shared-decoder', 'Shared 12-State Decoder Architecture', 'decoder', 'control', 1, 'one RTL architecture × five independent instances', source('rtl/mxm/icu/lpu_mxm_macro_decoder_core.sv', 1, 'lpu_mxm_macro_decoder_core', 'shared decoder implementation instantiated once per stream')),
-        unit('mxm-qctl-gates', 'QCTL Endpoint Gates / MXM', 'qctl-gate', 'control', 5, 'one formal QCTL endpoint per stream', source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'gen_qctl_endpoint[0:4]', 'five generated QCTL endpoint/controller/counter paths')),
-        unit('mxm-native-ports', 'Native Command Ports / MXM', 'native-port', 'interface', 5, 'Scheduler ready/valid directly drives the matching native port', source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'frontend_issue_*', 'no post-Scheduler Issue Queue and no Local Coordinator')),
+        unit('mxm-local-stream-paths', 'Five FU-local Macro Frontend Paths', 'frontend-direct-issue', 'control', 5, 'Load + Compute + Dequant + Param Load + Backend', source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 1, 'gen_frontend[0:4]', 'Five generated stream-local Frontends'), 'rtl-confirmed', 'Each stream owns local iMEM, Fetch, Word FIFO, an independent instance of the shared Decoder architecture, Context FIFO and stream-specific Scheduler.'),
+        unit('mxm-shared-decoder', 'Shared 12-State Decoder Architecture', 'decoder', 'control', 1, 'one RTL architecture × five independent instances', source('rtl/icu/icu_mxm/lpu_mxm_macro_decoder_core.sv', 1, 'lpu_mxm_macro_decoder_core', 'shared decoder implementation instantiated once per stream')),
+        unit('mxm-qctl-gates', 'QCTL Cycle Control / MXM', 'qctl-gate', 'control', 5, 'one formal QCTL endpoint per stream', source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 188, 'gen_qctl_stream[0:4]', 'five generated QCTL endpoint/controller/counter paths')),
+        unit('mxm-native-ports', 'Native Command Ports / MXM', 'native-port', 'interface', 5, 'Scheduler ready/valid directly drives the matching native port', source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 1, 'frontend_issue_*', 'no post-Scheduler Issue Queue and no Local Coordinator')),
         unit('mxm-control-wave', 'Four-row Execution Control Wave', 'control-wave', 'control', 4, 'Compute + Load + Param Load + Dequant', source('rtl/mxm/lpu_mxm_frontend.sv', 1, 'control streams', 'four execution-side command waves; Backend uses its native backend port')),
         unit('mxm-supercells', '4×4 Supercell Array', 'supercell', 'compute', 16, 'SC_ROWS × SC_COLS = 4 × 4', source('rtl/mxm/lpu_mxm_frontend.sv', 1, 'generated supercell array', 'sixteen current-core Supercells')),
         unit('mxm-dot-groups', 'BF16 Dot Groups / MXM', 'dot-group', 'compute', 128, '16 Supercells × 8 groups', source('rtl/mxm/lpu_mxm_supercell.sv', 1, 'g_output[0:7]', 'eight dot/partial groups per Supercell')),
@@ -244,27 +244,29 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
     {
       id: 'sxm', name: 'SXM', fu: 'sxm', instanceCount: sxmTotal, status: 'rtl-confirmed', evidence: [sxmCount.evidence],
       units: [
-        unit('sxm-control', 'Transpose / Permute Control', 'control', 'control', 1, 'single lpu_sxm_control', instanceSource(snapshot, 'lpu_sxm_slice', 'u_control', 'u_control', 'single control instance')),
-        unit('sxm-transpose-wave', 'Transpose Control Rows', 'control-row', 'control', 4, 'lpu_control_pipeline ROWS = 4', source('rtl/sxm/lpu_sxm_control.sv', 13, 'u_transpose_pipeline', '416-bit instruction walks north through four physical tiles')),
-        unit('sxm-permute-register', 'Permute Control Register', 'control-register', 'register', 1, 'one full-bank registered operation', source('rtl/sxm/lpu_sxm_control.sv', 22, 'permute_valid_o', 'single-cycle registered Permute control')),
-        unit('sxm-tiles', 'Tiles', 'tile', 'compute', 4, 'TILES = 4', source('rtl/sxm/lpu_sxm_slice.sv', 24, 'TILES', 'localparam integer TILES = 4')),
-        unit('sxm-planes', 'Transpose Planes', 'plane', 'buffer', 2, 'PLANES = 2', source('rtl/sxm/lpu_sxm_slice.sv', 26, 'PLANES', 'localparam integer PLANES = 2')),
-        unit('sxm-rows', 'Rows / Tile', 'row', 'compute', 8, 'ROWS = 8', source('rtl/sxm/lpu_sxm_slice.sv', 25, 'ROWS', 'localparam integer ROWS = 8')),
-        unit('sxm-lanes', 'Lanes / Row', 'lane', 'compute', 8, 'LANES = 8', source('rtl/sxm/lpu_sxm_slice.sv', 28, 'LANES', 'localparam integer LANES = 8')),
-        unit('sxm-transpose-cells', 'Transpose Byte Cells / SXM', 'register-cell', 'storage', 512, '2 planes × 8 captured lanes × 4 tiles × 8 rows', source('rtl/sxm/lpu_sxm_slice.sv', 33, 'transpose_bank_q', '8-bit register array; not an SRAM macro')),
-        unit('sxm-selector-entries', 'Destination Selector Entries', 'selector-entry', 'register', 64, '4 tiles × 16 selected streams', source('rtl/sxm/lpu_sxm_slice.sv', 35, 'bank_destination_q', '6-bit destination selector table')),
-        unit('sxm-pass-registers', 'Pass-through Stream Registers', 'stream-register', 'register', 256, '2 directions × 4 tiles × 32 streams', source('rtl/sxm/lpu_sxm_slice.sv', 46, 'east_pass_* / west_pass_*', 'one-cycle boundary-14 pass-through registers')),
-        unit('sxm-streams', 'Streams / Tile / Direction', 'stream', 'interface', streamsPerDirection.value, streamsPerDirection.expression, streamsPerDirection.evidence),
-        unit('sxm-program-endpoint', 'Program Endpoint Adapter', 'missing-adapter', 'interface', null, 'Boundary connected; local iMEM / fetch transport missing', source('rtl/sxm/lpu_sxm_subsystem.sv', 30, 'program_ready_o', "constant 1'b0; no Commit path", 'needs-review'), 'needs-review'),
+        unit('sxm-native-subsystems', 'T/P Program Frontends', 'native-subsystem', 'control', 2, 'one per Hemisphere', source('rtl/core/lpu_fu_subsystem_cluster.sv', 509, 'gen_hemisphere[*].u_sxm_tp_frontend', 'formal T/P instruction frontend instances')),
+        unit('sxm-native-calendars', 'T + P Frontend Pairs / Hemisphere', 'instruction-calendar', 'storage', 2, 'target 5 T + target 6 P', source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 71, 'gen_tp[0:1]', 'two independent sibling iMEM/Macro frontend pairs')),
+        unit('sxm-calendar-events', '96-bit Words / iMEM', 'event-store', 'storage', 2048, 'SXM_IMEM_DEPTH default', source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 4, 'IMEM_DEPTH', 'parameterized depth of each T/P iMEM')),
+        unit('sxm-triangle-core', 'Separate Triangle ROW Core', 'triangle-core', 'compute', 1, 'not connected to new T/P issue', source('rtl/sxm/sxm_triangle_full_core.sv', 1, 'sxm_triangle_full_core', 'retained independent data module')),
+        unit('sxm-triangle-sources', 'Triangle ROW Sources · Separate', 'capture-source', 'structure', 4, 'old core T=4', source('rtl/sxm/sxm_triangle_row_frontend.sv', 1, 'sxm_triangle_row_frontend', 'not connected to T/P frontend')),
+        unit('sxm-triangle-slots', 'Triangle Slots / Hemisphere', 'triangle-slot', 'storage', 10, '1+2+3+4, each 8×8×32 bit', source('rtl/sxm/sxm_triangle_row_frontend.sv', 1, 'sxm_triangle_row_frontend', 'left-aligned slot storage')),
+        unit('sxm-stream-boundary', 'MEM ↔ SXM ↔ MXM Registered Transport', 'stream-boundary', 'interface', 1, 'bidirectional stream hop per Hemisphere', source('rtl/core/lpu_fu_subsystem_cluster.sv', 534, 'u_sxm_transport', 'transport remains; new T/P issue does not execute here')),
+        unit('sxm-batch-writetap', 'Separate Batch WriteTap Path', 'separate-path', 'interface', 1, 'not the formal Program endpoint', source('rtl/sxm/lpu_sxm_subsystem.sv', 1, 'lpu_sxm_subsystem', 'typed batch path remains independent')),
+        unit('sxm-raw416', 'Independent Raw416 Compatibility', 'compatibility', 'control', 1, 'separate from T/P Program', source('rtl/sxm/sxm_triangle_full_core.sv', 1, 'sxm_triangle_full_core', 'raw416 is core compatibility, not Program payload')),
+        unit('sxm-vcs', 'T/P Top-level Issue Regression', 'verification', 'control', 245, '245 checks; no numeric execution', source('handoff/history/20261202_011000_sxm_cmodel_tp_program.md', 1, 'T/P Program VCS regression', 'top-level issue timing, dual issue and fault PASS')),
       ],
     },
     {
       id: 'vxm', name: 'VXM', fu: 'vxm', instanceCount: vxmTotal, status: 'rtl-confirmed', evidence: [instanceSource(snapshot, 'lpu_vxm_subsystem', 'u_execution', 'u_execution', 'single VXM slice')],
       units: [
-        unit('vxm-control', 'Vector Control', 'control', 'control', 1, 'single lpu_vxm_control', instanceSource(snapshot, 'lpu_vxm_slice', 'u_control', 'u_control', 'single control instance')),
-        unit('vxm-local-queues', 'Local Instruction Queues', 'local-queue', 'control', vxmLocalQueueCount.value, vxmLocalQueueCount.expression, vxmLocalQueueCount.evidence),
-        unit('vxm-global-config', 'Global Configuration Channel', 'global-config', 'control', 1, 'one 15-bit global config channel', source('rtl/core/lpu_pkg.sv', 46, 'VXM_GLOBAL_CONFIG_WIDTH', '15-bit flow / chain / width / dtype configuration')),
-        unit('vxm-control-waves', 'Four-row Control Waves', 'control-wave', 'register', 9, '8 local waves + 1 global wave; each has 4 rows', source('rtl/vxm/lpu_vxm_control.sv', 53, 'u_global_wave + gen_local_wave[0:7]', 'nine lpu_control_pipeline instances, ROWS = 4')),
+        unit('vxm-control', 'Resident Instruction Controller', 'control', 'control', 1, '32-bit repeat count; sole Execute owner', source('rtl/vxm/lpu_vxm_subsystem.sv', 198, 'u_instruction_controller', 'integrated resident controller')),
+        unit('vxm-local-queues', 'Sequential Local Queues', 'local-queue', 'control', vxmLocalQueueCount.value, 'Q0..Q7 · widths 6/5/7/6/7/5/7/6', source('rtl/vxm/lpu_vxm_subsystem.sv', 81, 'gen_queue[0..7]', 'eight independent native Program queues')),
+        unit('vxm-imems', 'Local 96-bit iMEMs', 'local-imem', 'storage', 8, '8 × IMEM_DEPTH × 96; default depth 256', source('rtl/vxm/lpu_vxm_subsystem.sv', 82, 'gen_queue[*].u_frontend', 'one local SRAM per queue')),
+        unit('vxm-word-fifos', 'Word FIFOs', 'word-fifo', 'storage', 8, 'depth 4 × 97 bit / queue', source('rtl/vxm/lpu_vxm_local_imem_frontend.sv', 123, 'u_word_fifo', '96-bit word plus Last')),
+        unit('vxm-context-fifos', 'Context FIFOs', 'context-fifo', 'storage', 8, 'depth 4 × 128 bit / queue', source('rtl/vxm/lpu_vxm_local_imem_frontend.sv', 156, 'u_context_fifo', '32-bit cycle plus 96-bit word')),
+        unit('vxm-config-fifos', 'FU Configuration FIFOs', 'config-fifo', 'storage', 8, 'depth 3 × 96 bit / queue', source('rtl/vxm/lpu_vxm_subsystem.sv', 112, 'gen_queue[*].u_config_fifo', 'before resident controller; no Timed Queue')),
+        unit('vxm-global-config', 'Shared Global Configuration Field', 'global-config', 'control', 1, '15-bit field in complete-chain bundle', source('rtl/vxm/lpu_vxm_subsystem.sv', 49, 'bundle_global', 'not a ninth Program queue')),
+        unit('vxm-control-waves', 'Config + Execute Four-row Waves', 'control-wave', 'register', 2, '343-bit Config + 4-bit Execute; 4 rows each', source('rtl/vxm/lpu_vxm_slice.sv', 121, 'u_config_wave / u_execute_wave', 'two lpu_control_pipeline instances; one cycle per row')),
         unit('vxm-stream-bridge', 'Two-hemisphere Stream Bridge', 'stream-bridge', 'interface', 1, '2 hemispheres × 4 tiles × 32 streams', instanceSource(snapshot, 'lpu_vxm_slice', 'u_stream_bridge', 'u_stream_bridge', 'one central direction-aware stream bridge')),
         unit('vxm-tiles', 'Vector Tiles', 'tile', 'compute', tileRows.value, 'TILES = 4', source('rtl/vxm/lpu_vxm_slice.sv', 39, 'TILES', 'localparam integer TILES = 4')),
         unit('vxm-lanes', 'Lanes / Tile', 'lane', 'compute', lanesPerTile.value, lanesPerTile.expression, lanesPerTile.evidence),
@@ -274,16 +276,16 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         unit('vxm-lut-functions', 'LUT Functions / Tile', 'lut-function', 'storage', 4, 'LUT_FUNCTIONS = 4', source('rtl/vxm/lpu_vxm_slice.sv', 44, 'LUT_FUNCTIONS', 'four independently addressed functions per tile')),
         unit('vxm-lut', 'Lane LUT SRAMs / VXM', 'lut-sram', 'storage', multiply(tileRows.value, 4, lanesPerTile.value), `${tileRows.value} tiles × 4 functions × ${lanesPerTile.value} lanes`, source('rtl/vxm/lpu_vxm_tile_lut.sv', 51, 'SRAM_COUNT', 'FUNCTION_COUNT * LANES')),
         unit('vxm-lut-entries', 'LUT Entries / VXM', 'lut-entry', 'storage', multiply(tileRows.value, 4, lanesPerTile.value, 64), `${tileRows.value} tiles × 4 functions × ${lanesPerTile.value} lanes × 64 entries`, source('rtl/vxm/lpu_vxm_lut_sram.sv', 7, 'ENTRY_COUNT', '64 entries per lane-local LUT SRAM')),
-        unit('vxm-program-endpoint', 'Program Endpoint Adapter', 'missing-adapter', 'interface', null, 'Central boundary connected; resident-config adapter missing', source('rtl/vxm/lpu_vxm_subsystem.sv', 30, 'program_ready_o', "constant 1'b0; no Commit path", 'needs-review'), 'needs-review'),
+        unit('vxm-program-endpoint', 'Native Program Endpoint', 'program-endpoint', 'interface', 1, 'central direct · target 4 · format 96', source('rtl/vxm/lpu_vxm_subsystem.sv', 70, 'program_ready_o', 'WRITE/PRIME accepted by eight local iMEM frontends')),
       ],
     },
     {
       id: 'instruction', name: 'Distributed FU-local Instruction Control', fu: 'control', instanceCount: localControlDomains, status: 'architecture-inferred', evidence: [instanceSource(snapshot, 'lpu_mem_subsystem', 'u_frontend', 'MEM FU-local control', 'local iMEM frontend + macro decode + direct issue'), instanceSource(snapshot, 'lpu_mxm_subsystem', 'gen_frontend', 'MXM FU-local control', 'five local macro frontends + direct native-port issue')],
       units: [
         unit('distributed-mem-issue-paths', 'MEM Bank-local Frontend + Direct Issue Paths', 'frontend-direct-issue', 'control', memLocalIssuePathsSystem, `${memCount} MEM × ${frontendCount} bank-local paths`, source('rtl/mem/lpu_mem_subsystem.sv', 192, 'gen_bank_frontend[*]', '208 system-wide bank-local Scheduler-to-adapter lanes; no independent Instruction Queue')),
-        unit('distributed-mxm-issue-paths', 'MXM Local Frontend + Direct Native Paths', 'frontend-direct-issue', 'control', mxmLocalStreamsSystem, `${mxmTotal} MXM × 5 stream-local paths`, source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'gen_frontend[0:4]', '20 system-wide MXM stream paths with no post-Scheduler queue')),
-        unit('distributed-sxm-control', 'SXM Local Control Domains', 'local-control', 'control', sxmTotal, `${sxmTotal} SXM subsystems`, instanceSource(snapshot, 'lpu_sxm_subsystem', 'u_slice', 'SXM local issue/control', 'Program Load closure remains VERIFY_REQUIRED'), 'needs-review', 'Program Load to local instruction storage is not confirmed in the current cluster routing.'),
-        unit('distributed-vxm-control', 'VXM Local Control Domain', 'local-control', 'control', vxmTotal, 'single central VXM subsystem', instanceSource(snapshot, 'lpu_vxm_subsystem', 'u_slice', 'VXM local/global issue control', 'Program Load closure remains VERIFY_REQUIRED'), 'needs-review', 'Program Load to local instruction storage is not confirmed in the current cluster routing.'),
+        unit('distributed-mxm-issue-paths', 'MXM Local Frontend + Direct Native Paths', 'frontend-direct-issue', 'control', mxmLocalStreamsSystem, `${mxmTotal} MXM × 5 stream-local paths`, source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 1, 'gen_frontend[0:4]', '20 system-wide MXM stream paths with no post-Scheduler queue')),
+        unit('distributed-sxm-control', 'SXM T/P Program Issue', 'native-program', 'control', 2, 'one T/P frontend per Hemisphere', source('rtl/core/lpu_fu_subsystem_cluster.sv', 509, 'u_sxm_tp_frontend', 'R6 Program target 5/6 reaches private T/P iMEMs'), 'rtl-confirmed', 'SXM QCTL route and functional T/P executor are absent; batch WriteTap is separate.'),
+        unit('distributed-vxm-control', 'VXM Sequential Program / Resident Control', 'local-control', 'control', vxmTotal, 'single central VXM subsystem', source('rtl/vxm/lpu_vxm_subsystem.sv', 198, 'u_instruction_controller', 'eight iMEM frontends and resident Execute ownership'), 'rtl-confirmed', 'Integrated for the tested complete-chain FP16 path; VXM remains outside the formal QCTL endpoint map.'),
         unit('distributed-qctl', 'QCTL Distributed Relay Store · 228', 'queue-control-system', 'control', qctlQueueCount.value, qctlQueueCount.expression, qctlQueueCount.evidence, 'rtl-confirmed', 'MEM 0..207 and five MXM stream classes 208..227 read their QCTL records from fourteen regional Relay stores. VXM and SXM have no formal QCTL Queue number or Controller chain in the current RTL.'),
       ],
     },
@@ -305,8 +307,8 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
       tiers: [['mxm-local-stream-paths'], ['mxm-shared-decoder'], ['mxm-qctl-gates', 'mxm-native-ports'], ['mxm-control-wave'], ['mxm-supercells'], ['mxm-dot-groups', 'mxm-multipliers'], ['mxm-backend-columns', 'mxm-backend-banks']],
       links: [
         ['mxm-local-stream-paths', 'mxm-shared-decoder', 'five independent Decoder instances'],
-        ['mxm-shared-decoder', 'mxm-qctl-gates', 'Context → stream Scheduler → QCTL gate'],
-        ['mxm-qctl-gates', 'mxm-native-ports', 'direct ready / valid · no Issue Queue'],
+        ['mxm-shared-decoder', 'mxm-native-ports', 'Context → stream Scheduler → direct ready / valid'],
+        ['mxm-qctl-gates', 'mxm-local-stream-paths', 'per-stream run / schedule cycle control'],
         ['mxm-native-ports', 'mxm-control-wave', 'Load / Compute / Dequant / Param Load commands'],
         ['mxm-control-wave', 'mxm-supercells', 'fixed four-row execution waves'],
         ['mxm-supercells', 'mxm-dot-groups', '8 groups per Supercell'],
@@ -314,24 +316,24 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
       ],
     },
     sxm: {
-      tiers: [['sxm-program-endpoint'], ['sxm-control', 'sxm-streams'], ['sxm-transpose-wave', 'sxm-permute-register', 'sxm-pass-registers'], ['sxm-tiles'], ['sxm-planes', 'sxm-rows', 'sxm-lanes'], ['sxm-transpose-cells', 'sxm-selector-entries']],
+      tiers: [['sxm-native-subsystems'], ['sxm-native-calendars', 'sxm-calendar-events'], ['sxm-vcs'], ['sxm-stream-boundary'], ['sxm-triangle-core', 'sxm-batch-writetap'], ['sxm-triangle-sources', 'sxm-triangle-slots', 'sxm-raw416']],
       links: [
-        ['sxm-control', 'sxm-transpose-wave', '416-bit Transpose wave'],
-        ['sxm-control', 'sxm-permute-register', '416-bit Permute control'],
-        ['sxm-streams', 'sxm-pass-registers', 'Uncaptured streams'],
-        ['sxm-streams', 'sxm-tiles', 'Selected Transpose inputs'],
-        ['sxm-transpose-wave', 'sxm-tiles', 'Tile capture enable'],
-        ['sxm-permute-register', 'sxm-tiles', 'Bank read / lane permutation'],
-        ['sxm-tiles', 'sxm-streams', 'Permuted stream outputs'],
+        ['sxm-native-subsystems', 'sxm-native-calendars', 'Program target 5/6'],
+        ['sxm-native-calendars', 'sxm-vcs', 'absolute-cycle T/P top-level issue'],
+        ['sxm-triangle-core', 'sxm-triangle-slots', 'CAP → P → RUN'],
       ],
     },
     vxm: {
-      tiers: [['vxm-program-endpoint'], ['vxm-local-queues', 'vxm-global-config'], ['vxm-control', 'vxm-control-waves'], ['vxm-stream-bridge'], ['vxm-tiles'], ['vxm-lanes', 'vxm-alus', 'vxm-stream-blocks'], ['vxm-alu-cells', 'vxm-lut-functions', 'vxm-lut', 'vxm-lut-entries']],
+      tiers: [['vxm-program-endpoint'], ['vxm-imems', 'vxm-local-queues'], ['vxm-word-fifos', 'vxm-context-fifos', 'vxm-config-fifos'], ['vxm-control', 'vxm-global-config'], ['vxm-control-waves'], ['vxm-stream-bridge'], ['vxm-tiles'], ['vxm-lanes', 'vxm-alus', 'vxm-stream-blocks'], ['vxm-alu-cells', 'vxm-lut-functions', 'vxm-lut', 'vxm-lut-entries']],
       links: [
-        ['vxm-local-queues', 'vxm-control', '8 heterogeneous local instructions'],
-        ['vxm-global-config', 'vxm-control', '15-bit global configuration'],
-        ['vxm-control', 'vxm-control-waves', 'Registered four-row propagation'],
-        ['vxm-control-waves', 'vxm-tiles', 'Configure then fixed execute pulse'],
+        ['vxm-program-endpoint', 'vxm-imems', 'WRITE / PRIME · 96-bit words'],
+        ['vxm-imems', 'vxm-word-fifos', 'prefetch after PRIME'],
+        ['vxm-word-fifos', 'vxm-context-fifos', 'NOP cursor / sequential decode'],
+        ['vxm-context-fifos', 'vxm-config-fifos', 'absolute-cycle dispatch'],
+        ['vxm-config-fifos', 'vxm-control', 'complete-chain bundle'],
+        ['vxm-global-config', 'vxm-control', '15-bit shared configuration'],
+        ['vxm-control', 'vxm-control-waves', 'explicit Config then Execute'],
+        ['vxm-control-waves', 'vxm-tiles', 'four rows · one cycle per row'],
         ['vxm-stream-bridge', 'vxm-tiles', 'Direction-selected stream ingress'],
         ['vxm-lut', 'vxm-tiles', 'Lane-local lookup response'],
         ['vxm-tiles', 'vxm-stream-bridge', 'Vector result egress'],
@@ -375,19 +377,19 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
       summary: 'Program words are stored in a Bank-local iMEM, fetched into a Word FIFO, macro-decoded and scheduled. The Scheduler then drives MEM64 plus issue cycle directly into the matching adapter lane.',
       variants: [{
         id: 'mem-bank',
-        name: 'Bank-local Macro Frontend',
+        name: 'Bank-local Peer Frontends',
         count: frontendCount,
         status: 'rtl-confirmed',
         stages: [
-          stage('mem-imem', 'Local iMEM', 'FU-local program storage', 'rtl/mem/lpu_mem_local_imem_frontend.sv', 115, 'u_imem', 'lpu_mem_local_imem'),
-          stage('mem-fetch', 'iMEM Fetch', 'Committed-word fetch and program counter', 'rtl/mem/lpu_mem_local_imem_frontend.sv', 140, 'u_fetch', 'lpu_mem_imem_fetch'),
-          stage('mem-word-fifo', 'Word FIFO', 'Absorbs iMEM latency', 'rtl/mem/lpu_mem_macro_frontend.sv', 83, 'u_word_fifo', 'lpu_queue_fifo'),
-          stage('mem-decoder', 'MEM Macro Decoder', '12-state architectural FSM · Queue-driven IDLE completion', 'rtl/mem/lpu_mem_macro_frontend.sv', 98, 'u_decoder', 'lpu_mem_macro_decoder'),
-          stage('mem-context-fifo', 'Context FIFO', 'Decouples decode from admission', 'rtl/mem/lpu_mem_macro_frontend.sv', 130, 'u_context_fifo', 'lpu_queue_fifo'),
-          stage('mem-scheduler', 'MEM Macro Scheduler', 'Expands Context and directly emits MEM64 plus issue cycle', 'rtl/mem/lpu_mem_macro_frontend.sv', 146, 'u_scheduler', 'lpu_mem_macro_scheduler'),
+          stage('mem-imem', 'Local iMEM', 'FU-local program storage · inside u_imem_frontend', 'rtl/icu/icu_mem/lpu_mem_local_imem_frontend.sv', 108, 'u_imem', 'lpu_mem_local_imem'),
+          stage('mem-fetch', 'iMEM Fetch', 'Committed-word fetch · inside u_imem_frontend', 'rtl/icu/icu_mem/lpu_mem_local_imem_frontend.sv', 133, 'u_fetch', 'lpu_mem_imem_fetch'),
+          stage('mem-word-fifo', 'Word FIFO', 'Fetched-word handoff into sibling u_macro_frontend', 'rtl/icu/icu_mem/lpu_mem_macro_frontend.sv', 110, 'u_word_fifo', 'lpu_queue_fifo'),
+          stage('mem-decoder', 'MEM Macro Decoder', '12-state architectural FSM · inside u_macro_frontend', 'rtl/icu/icu_mem/lpu_mem_macro_frontend.sv', 174, 'u_decoder', 'lpu_mem_macro_decoder'),
+          stage('mem-context-fifo', 'Context FIFO', 'Decouples decode from admission · inside u_macro_frontend', 'rtl/icu/icu_mem/lpu_mem_macro_frontend.sv', 210, 'u_context_fifo', 'lpu_queue_fifo'),
+          stage('mem-scheduler', 'MEM Macro Scheduler', 'Direct MEM64 issue · inside u_macro_frontend', 'rtl/icu/icu_mem/lpu_mem_macro_frontend.sv', 228, 'u_scheduler', 'lpu_mem_macro_scheduler'),
         ],
       }],
-      evidence: [source('rtl/mem/lpu_mem_subsystem.sv', 192, 'gen_bank_frontend[*].u_frontend', 'one complete bank-local Frontend per logical MEM Bank'), source('rtl/mem/lpu_mem_local_imem_frontend.sv', 170, 'u_macro_frontend mem_issue_*', 'Macro Scheduler output is the terminal instruction-generation boundary and feeds the subsystem lane directly')],
+      evidence: [source('rtl/icu/icu_mem/lpu_mem_subsystem.sv', 313, 'gen_bank_frontend[*].u_imem_frontend', 'iMEM Frontend is one sibling per logical MEM Bank'), source('rtl/icu/icu_mem/lpu_mem_subsystem.sv', 345, 'gen_bank_frontend[*].u_macro_frontend', 'Macro Frontend is its sibling; FETCH is a direct 96-bit handoff')],
     },
     {
       id: 'mxm',
@@ -396,7 +398,7 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
       instanceCount: 5,
       status: 'rtl-confirmed',
       integration: 'Integrated · Load / Compute / Dequant / Param Load / Backend',
-      summary: 'Each MXM owns five independent FU-local program streams. Every stream instantiates the shared 12-state Decoder architecture and a stream-specific Scheduler; the Scheduler then drives its matching native command port directly through QCTL endpoint gating.',
+      summary: 'Each MXM owns five independent FU-local program streams. Every stream instantiates the shared 12-state Decoder architecture and a stream-specific Scheduler. QCTL controls each stream’s run and schedule cycle; the Scheduler directly drives its matching native command port.',
       variants: [
         ['load', 'Load Frontend'],
         ['compute', 'Compute Frontend'],
@@ -409,68 +411,64 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         count: 1,
         status: 'rtl-confirmed',
         stages: [
-          stage(`${id}-imem`, 'Local iMEM', 'FU-local program storage', 'rtl/mxm/lpu_mxm_local_imem_frontend.sv', 122, 'u_imem', 'lpu_mxm_local_imem'),
-          stage(`${id}-fetch`, 'iMEM Fetch', 'Committed-word fetch and program counter', 'rtl/mxm/lpu_mxm_local_imem_frontend.sv', 147, 'u_fetch', 'lpu_mxm_imem_fetch'),
-          stage(`${id}-word-fifo`, 'Word FIFO', 'Buffers macro words', 'rtl/mxm/icu/lpu_mxm_macro_frontend.sv', 1, 'u_word_fifo', 'lpu_queue_fifo'),
-          stage(`${id}-decoder`, 'MXM Shared Macro Decoder', 'Shared 12-state architecture · independent per-stream state', 'rtl/mxm/icu/lpu_mxm_macro_frontend.sv', 1, 'u_decoder', 'lpu_mxm_macro_decoder_core'),
-          stage(`${id}-context-fifo`, 'Context FIFO', 'Buffers decoded Context', 'rtl/mxm/icu/lpu_mxm_macro_frontend.sv', 1, 'u_context_fifo', 'lpu_queue_fifo'),
-          stage(`${id}-scheduler`, `${name.replace(' Frontend', '')} Scheduler`, 'Stream-specific Context expansion and direct native-port issue', 'rtl/mxm/icu/lpu_mxm_macro_frontend.sv', 1, 'u_scheduler', 'lpu_mxm_macro_scheduler_core'),
-          stage(`${id}-qctl-gate`, 'QCTL Endpoint Gate', 'Per-stream Scheduler Cycle Counter enable', 'rtl/mxm/lpu_mxm_subsystem.sv', 1, 'gen_qctl_endpoint', 'lpu_qctl_endpoint + lpu_qctl_controller'),
-          stage(`${id}-native-port`, `${name.replace(' Frontend', '')} Native Port`, 'Direct ready/valid handoff · no post-Scheduler queue', 'rtl/mxm/lpu_mxm_subsystem.sv', 1, 'frontend_issue_*', 'native command port'),
+          stage(`${id}-imem`, 'Local iMEM', 'FU-local storage · inside u_imem_frontend', 'rtl/icu/icu_mxm/lpu_mxm_local_imem_frontend.sv', 101, 'u_imem', 'lpu_mxm_local_imem'),
+          stage(`${id}-fetch`, 'iMEM Fetch', 'Committed-word fetch · inside u_imem_frontend', 'rtl/icu/icu_mxm/lpu_mxm_local_imem_frontend.sv', 126, 'u_fetch', 'lpu_mxm_imem_fetch'),
+          stage(`${id}-word-fifo`, 'Word FIFO', 'Buffers macro words', 'rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv', 85, 'u_word_fifo', 'lpu_queue_fifo'),
+          stage(`${id}-decoder`, 'MXM Shared Macro Decoder', 'Shared 12-state architecture · independent per-stream state', 'rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv', 101, 'u_decoder', 'lpu_mxm_macro_decoder_core'),
+          stage(`${id}-context-fifo`, 'Context FIFO', 'Buffers decoded Context', 'rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv', 139, 'u_context_fifo', 'lpu_queue_fifo'),
+          stage(`${id}-scheduler`, `${name.replace(' Frontend', '')} Scheduler`, 'Stream-specific Context expansion and direct native-port issue', 'rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv', 156, 'u_scheduler', 'lpu_mxm_macro_scheduler_core'),
+          stage(`${id}-qctl-gate`, 'QCTL Cycle Control', 'Per-stream Scheduler Cycle Counter enable', 'rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 188, 'gen_qctl_stream', 'lpu_qctl_endpoint + lpu_qctl_controller'),
+          stage(`${id}-native-port`, `${name.replace(' Frontend', '')} Native Port`, 'Direct ready/valid handoff · no post-Scheduler queue', 'rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 293, 'frontend_issue_*', 'native command port'),
         ],
       })),
-      evidence: [source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'gen_frontend[0:4]', 'five generated local iMEM frontends'), source('rtl/mxm/icu/lpu_mxm_macro_frontend.sv', 1, 'u_decoder / u_scheduler', 'shared Decoder architecture and stream-specific Scheduler with direct native issue')],
+      evidence: [source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 256, 'gen_frontend[*].u_imem_frontend', 'five stream-local iMEM Frontends'), source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 282, 'gen_frontend[*].u_macro_frontend', 'five sibling Macro Frontends with direct 128-bit FETCH handoff')],
     },
     {
       id: 'sxm',
-      label: 'SXM Frontend',
+      label: 'SXM T/P Program Issue',
       fu: 'sxm',
-      instanceCount: null,
-      status: 'needs-review',
-      integration: 'RTL defined · Program Load / local-iMEM transport not integrated',
-      summary: 'Transpose and Permute macro frontend modules exist and pass standalone checks, but the active SXM Subsystem does not yet instantiate the local program transport.',
-      variants: [
-        ['transpose', 'Transpose Frontend', 95, 110, 138, 153, 181],
-        ['permute', 'Permute Frontend', 97, 112, 141, 156, 185],
-      ].map(([id, name, wordLine, decoderLine, contextLine, schedulerLine, queueLine]) => ({
-        id,
-        name,
-        count: null,
-        status: 'needs-review',
+      instanceCount: 2,
+      status: 'rtl-confirmed',
+      integration: 'Integrated issue boundary · T/P executor absent',
+      summary: 'Each Hemisphere owns two 96-bit T/P iMEMs. Decoded instructions issue at absolute cycles to top-level handoff ports. Numeric execution and SRF injection are not integrated.',
+      variants: [{
+        id: 'sxm-native',
+        name: 'T/P Local Instruction Path',
+        count: 2,
+        status: 'rtl-confirmed',
         stages: [
-          stage(`${id}-program-boundary`, 'SXM Local Instruction Entry', 'Boundary connected; local load adapter not integrated', 'rtl/sxm/lpu_sxm_subsystem.sv', 5, 'Program Load boundary', 'local-iMEM transport is not implemented yet', 'needs-review'),
-          stage(`${id}-word-fifo`, 'Word FIFO', 'Buffers RUN_2D words', `rtl/sxm/lpu_sxm_${id}_macro_frontend.sv`, wordLine, 'u_word_fifo', 'lpu_queue_fifo'),
-          stage(`${id}-decoder`, `${name.replace(' Frontend', '')} Macro Decoder`, 'RUN_2D macro decode', `rtl/sxm/lpu_sxm_${id}_macro_frontend.sv`, decoderLine, 'u_decoder', `lpu_sxm_${id}_macro_decoder`),
-          stage(`${id}-context-fifo`, 'Context FIFO', 'Buffers decoded Context', `rtl/sxm/lpu_sxm_${id}_macro_frontend.sv`, contextLine, 'u_context_fifo', 'lpu_queue_fifo'),
-          stage(`${id}-scheduler`, `${name.replace(' Frontend', '')} Scheduler`, 'Absolute-cycle expansion', `rtl/sxm/lpu_sxm_${id}_macro_frontend.sv`, schedulerLine, 'u_scheduler', `lpu_sxm_${id}_macro_scheduler`),
-          stage(`${id}-issue-queue`, 'SXM Issue Queue', 'Deadline-qualified FU-local issue', `rtl/sxm/lpu_sxm_${id}_macro_frontend.sv`, queueLine, 'u_issue_queue', 'lpu_sxm_issue_queue'),
+          stage('sxm-program-native', 'R6 Outer Local Program Endpoint', 'Target 5 T / target 6 P · local index 0', 'rtl/core/lpu_fu_subsystem_cluster.sv', 509, 'u_sxm_tp_frontend', 'native Program port binding'),
+          stage('sxm-native-calendar', 'T + P Frontend Pairs', 'Two 2048 × 96-bit iMEM Frontends and two sibling Macro Frontends per Hemisphere by default', 'rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 71, 'gen_tp[0:1]', 'independent fetch / decode / schedule'),
+          stage('sxm-native-row', 'Top-level T/P Issue Boundary', 'Ready/valid operand + cycle; no functional executor', 'rtl/lpu_top.sv', 138, 'sxm_tp_issue_*', 'execution handoff only'),
         ],
-      })),
-      evidence: [source('rtl/sxm/lpu_sxm_subsystem.sv', 5, 'SXM Program Load boundary', 'local-iMEM transport not implemented; Ready remains low', 'needs-review'), source('rtl/sxm/lpu_sxm_transpose_macro_frontend.sv', 1, 'lpu_sxm_transpose_macro_frontend', 'defined standalone frontend'), source('rtl/sxm/lpu_sxm_permute_macro_frontend.sv', 1, 'lpu_sxm_permute_macro_frontend', 'defined standalone frontend')],
+      }],
+      evidence: [source('rtl/core/lpu_fu_subsystem_cluster.sv', 509, 'u_sxm_tp_frontend', 'formal T/P frontend per Hemisphere'), source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 96, 'gen_tp[*].u_imem_frontend', 'sibling of the Macro Frontend'), source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 127, 'gen_tp[*].u_macro_frontend', 'native T/P Program issues to top boundary')],
     },
     {
       id: 'vxm',
       label: 'VXM Frontend',
       fu: 'vxm',
-      instanceCount: null,
-      status: 'needs-review',
-      integration: 'RTL defined · resident-config / Execute endpoint not integrated',
-      summary: 'The VXM macro frontend is defined as a queue-local packet/decode/schedule path, while the active VXM Subsystem keeps the Program endpoint unacknowledged.',
+      instanceCount: 8,
+      status: 'rtl-confirmed',
+      integration: 'Integrated sequential native Program path · tested FP16 complete chains only',
+      summary: 'Eight independent 96-bit local iMEM frontends decode sequential words, dispatch by absolute cycle and buffer three FU configurations per queue before a resident controller owns Execute.',
       variants: [{
         id: 'vxm-config',
-        name: 'VXM Config Frontend',
-        count: null,
-        status: 'needs-review',
+        name: 'VXM Sequential Queue Frontend',
+        count: 8,
+        status: 'rtl-confirmed',
         stages: [
-          stage('vxm-program-boundary', 'VXM Local Instruction Entry', 'Direct boundary connected; local load adapter not integrated', 'rtl/vxm/lpu_vxm_subsystem.sv', 5, 'Program Load boundary', 'resident-config/Execute endpoint is not implemented yet', 'needs-review'),
-          stage('vxm-word-fifo', 'Word FIFO', 'Buffers RUN_2D packet words', 'rtl/vxm/lpu_vxm_macro_frontend.sv', 107, 'u_word_fifo', 'lpu_queue_fifo'),
-          stage('vxm-decoder', 'VXM Macro Decoder', 'RUN_2D macro decode', 'rtl/vxm/lpu_vxm_macro_frontend.sv', 122, 'u_decoder', 'lpu_vxm_macro_decoder'),
-          stage('vxm-context-fifo', 'Context FIFO', 'Buffers decoded Context', 'rtl/vxm/lpu_vxm_macro_frontend.sv', 152, 'u_context_fifo', 'lpu_queue_fifo'),
-          stage('vxm-scheduler', 'VXM Macro Scheduler', 'Absolute-cycle Compact Config expansion', 'rtl/vxm/lpu_vxm_macro_frontend.sv', 167, 'u_scheduler', 'lpu_vxm_macro_scheduler'),
-          stage('vxm-timed-queue', 'VXM Timed Issue Queue', 'Deadline-qualified Compact issue', 'rtl/vxm/lpu_vxm_macro_frontend.sv', 196, 'u_timed_issue_queue', 'lpu_vxm_timed_issue_queue'),
+          stage('vxm-program-boundary', 'Central Direct Program Entry', 'Target 4 · format 96 · queue index 0..7', 'rtl/vxm/lpu_vxm_subsystem.sv', 70, 'program_ready_o', 'WRITE / PRIME ready-valid endpoint'),
+          stage('vxm-imem', 'Queue-local 96-bit iMEM', '256 words / queue by default', 'rtl/vxm/lpu_vxm_local_imem_frontend.sv', 71, 'u_imem', 'parameterized IMEM_DEPTH'),
+          stage('vxm-word-fifo', 'Word FIFO', '4 × 97 bit · word + Last', 'rtl/vxm/lpu_vxm_local_imem_frontend.sv', 123, 'u_word_fifo', 'prefetched sequential words'),
+          stage('vxm-decoder', 'Sequential Decoder', 'NOP cursor / compact field mapping', 'rtl/vxm/lpu_vxm_local_imem_frontend.sv', 138, 'u_decoder', 'lpu_vxm_sequential_decoder'),
+          stage('vxm-context-fifo', 'Context FIFO', '4 × 128 bit · cycle + raw word', 'rtl/vxm/lpu_vxm_local_imem_frontend.sv', 156, 'u_context_fifo', 'absolute-cycle dispatch'),
+          stage('vxm-config-fifo', 'FU Configuration FIFO', '3 × 96 bit per queue', 'rtl/vxm/lpu_vxm_subsystem.sv', 112, 'u_config_fifo', 'complete-chain bundle waits before FU'),
+          stage('vxm-controller', 'Resident Instruction Controller', '32-bit Repeat · sole Execute owner', 'rtl/vxm/lpu_vxm_subsystem.sv', 198, 'u_instruction_controller', 'separate Config and Execute handshakes'),
+          stage('vxm-control-waves', 'Config + Execute Waves', '343-bit Config / 4-bit Execute · four rows', 'rtl/vxm/lpu_vxm_slice.sv', 121, 'u_config_wave / u_execute_wave', 'one cycle per row'),
         ],
       }],
-      evidence: [source('rtl/vxm/lpu_vxm_subsystem.sv', 5, 'VXM Program Load boundary', 'resident-config/Execute endpoint not implemented; request not acknowledged', 'needs-review'), source('rtl/vxm/lpu_vxm_macro_frontend.sv', 3, 'lpu_vxm_macro_frontend', 'defined standalone frontend')],
+      evidence: [source('rtl/vxm/lpu_vxm_subsystem.sv', 81, 'gen_queue[0..7]', 'integrated iMEM → FIFO → Decoder → Context → FU Config FIFO'), source('rtl/vxm/lpu_vxm_subsystem.sv', 198, 'u_instruction_controller', 'resident Config and explicit Execute'), source('handoff/history/20261125_232800_vxm_sequential_program.md', 1, 'system_acceptance4', 'seven scenarios / 1470 checks; tested FP16 path')],
     },
   ]
 
@@ -506,23 +504,18 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
     setSpecs(`${id}-native-port`, [spec('Handshake', 'ready / valid'), spec('Issue ownership', 'Scheduler direct'), spec('Post-Scheduler queue', 'None')])
   }
 
-  const sxmContextWidths = { transpose: 608, permute: 613 }
-  for (const id of ['transpose', 'permute']) {
-    const contextWidth = sxmContextWidths[id]
-    setSpecs(`${id}-program-boundary`, [spec('Endpoint', 'Not integrated', 'needs-review'), spec('Program acceptance', 'Disabled', 'needs-review')])
-    setSpecs(`${id}-word-fifo`, [spec('Depth', '4 entries'), spec('Entry width', '97 bit'), spec('Contents', '96-bit RUN_2D word + last')])
-    setSpecs(`${id}-decoder`, [spec('Input', '96-bit macro word'), spec('Output', `${contextWidth}-bit Context`), spec('Operation', `${id[0].toUpperCase()}${id.slice(1)} macro decode`)])
-    setSpecs(`${id}-context-fifo`, [spec('Depth', '2 entries'), spec('Entry width', `${contextWidth} bit`), spec('Contents', 'Decoded SXM Context')])
-    setSpecs(`${id}-scheduler`, [spec('Active contexts', '1'), spec('Issue lookahead', '2 cycles'), spec('Internal issue FIFO', 'None · queue is the register boundary'), spec('Output instruction', '416 bit'), spec('Timing', 'Absolute-cycle expansion')])
-    setSpecs(`${id}-issue-queue`, [spec('Depth', '4 entries'), spec('Entry width', '448 bit'), spec('Contents', '32-bit cycle + 416-bit instruction')])
-  }
+  setSpecs('sxm-program-native', [spec('Endpoint', 'Integrated'), spec('Target kinds', '5 CTRL · 6 EXEC'), spec('Local index', '0')])
+  setSpecs('sxm-native-calendar', [spec('iMEMs / Hemisphere', '2'), spec('Words / iMEM', '2048 default'), spec('Word width', '96 bit')])
+  setSpecs('sxm-native-row', [spec('Issue', 'absolute cycle'), spec('Operand', '15 bit'), spec('Executor', 'not integrated')])
 
-  setSpecs('vxm-program-boundary', [spec('Endpoint', 'Not integrated', 'needs-review'), spec('Program acceptance', 'Disabled', 'needs-review')])
-  setSpecs('vxm-word-fifo', [spec('Depth', '4 entries'), spec('Entry width', '97 bit'), spec('Contents', '96-bit RUN_2D word + last')])
-  setSpecs('vxm-decoder', [spec('Input', '96-bit macro word'), spec('Output', '288-bit Context'), spec('Local queue', '0')])
-  setSpecs('vxm-context-fifo', [spec('Depth', '2 entries'), spec('Entry width', '288 bit'), spec('Contents', 'Decoded VXM Context')])
-  setSpecs('vxm-scheduler', [spec('Active contexts', '1'), spec('Issue lookahead', '2 cycles'), spec('Internal issue FIFO', 'None · queue is the register boundary'), spec('Output instruction', '128 bit'), spec('Timing', 'Absolute-cycle expansion')])
-  setSpecs('vxm-timed-queue', [spec('Depth', '4 entries'), spec('Entry width', '128 bit'), spec('Contents', 'Compact timed issue record')])
+  setSpecs('vxm-program-boundary', [spec('Endpoint', 'Integrated · tested FP16 chains'), spec('Target / format', '4 / 96-bit'), spec('Queues', '0..7')])
+  setSpecs('vxm-imem', [spec('Queues', '8'), spec('Depth / queue', '256 default · parameterized'), spec('Word width', '96 bit'), spec('WRITE strobe', '0111')])
+  setSpecs('vxm-word-fifo', [spec('Depth', '4 entries / queue'), spec('Entry width', '97 bit'), spec('Contents', '96-bit sequential word + Last')])
+  setSpecs('vxm-decoder', [spec('Input', '96-bit sequential word'), spec('NOP', '30-bit cycle advance'), spec('Output', '6/5/7/6/7/5/7/6-bit Local + shared Global')])
+  setSpecs('vxm-context-fifo', [spec('Depth', '4 entries / queue'), spec('Entry width', '128 bit'), spec('Contents', '32-bit dispatch cycle + 96-bit raw word')])
+  setSpecs('vxm-config-fifo', [spec('Depth', '3 entries / queue'), spec('Entry width', '96 bit'), spec('Deadline', 'full at absolute dispatch cycle → Fault')])
+  setSpecs('vxm-controller', [spec('Repeat count', '32 bit'), spec('Ownership', 'sole Execute issuer'), spec('Bundle', 'all active chains complete')])
+  setSpecs('vxm-control-waves', [spec('Config', '343 bit × 4 rows'), spec('Execute', '4 bit × 4 rows'), spec('Row interval', '1 cycle')])
 
   const specValue = (item, label, fallback) => item.specs.find((entry) => entry.label === label)?.value ?? fallback
   const decoderPipeline = (frontend, variant, item) => {
@@ -640,7 +633,7 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         { id: 'active-context', name: 'Active Context State', description: `Store up to ${activeContexts} active Context${activeContexts === '1' ? '' : 's'} with remaining loop counts, next issue cycle and normalized outer transition state.`, boundary: hasOuterSpatialTransition ? 'outer_cycle_transition · outer_spatial_transition' : 'outer_cycle_transition' },
         { id: 'lookahead-select', name: 'Lookahead Due Select', description: 'Compare next-issue cycles against schedule_cycle + 2 and detect conflicts, missed generation or overflow.', boundary: 'ISSUE_LOOKAHEAD = 2' },
         { id: 'instruction-generate', name: 'Base Instruction Generate', description: `Apply the current induced address or operand and form the ${outputInstruction} ${directNativeIssue ? 'MXM native command' : 'MEM instruction'}.`, boundary: 'INSTRUCTION + ABSOLUTE CYCLE' },
-        { id: 'direct-issue', name: directNativeIssue ? 'Direct Native-Port Issue' : 'Direct MEM64 Issue', description: directNativeIssue ? 'schedule_select_fire transfers the generated command directly through QCTL endpoint gating to the matching MXM native ready/valid port; no Instruction Queue or Local Coordinator exists after the Scheduler.' : 'schedule_select_fire transfers mem_issue_instruction_o and mem_issue_cycle_o directly through the ready/valid boundary to the matching MEM64 / Native32 adapter lane; only this accepted handshake advances or retires the Context.', boundary: directNativeIssue ? 'native_valid / ready · QCTL CE · schedule_select_fire' : 'mem_issue_valid / ready · schedule_select_fire' },
+        { id: 'direct-issue', name: directNativeIssue ? 'Direct Native-Port Issue' : 'Direct MEM64 Issue', description: directNativeIssue ? 'schedule_select_fire transfers the generated command directly to the matching MXM native ready/valid port; QCTL separately controls the stream run and schedule cycle. No Instruction Queue or Local Coordinator exists after the Scheduler.' : 'schedule_select_fire transfers mem_issue_instruction_o and mem_issue_cycle_o directly through the ready/valid boundary to the matching MEM64 / Native32 adapter lane; only this accepted handshake advances or retires the Context.', boundary: directNativeIssue ? 'native_valid / ready · schedule_select_fire' : 'mem_issue_valid / ready · schedule_select_fire' },
       ] : [
         { id: 'context-ingress', name: 'Context Ingress Register', description: 'context_capture_fire captures one Context through ready/valid without exposing Active Context storage latency upstream.', boundary: 'context_capture_fire · BACKPRESSURE SAFE' },
         { id: 'validate-admit', name: 'Validate + Admit', description: 'context_admit_fire checks target, instruction, loop counts, transitions and deadline lead time, then writes only a slot that was already free before the current edge.', boundary: 'context_admit_fire · PRE-EDGE FREE SLOT' },
@@ -696,7 +689,7 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         widthBits: 13,
         fields: [
           { name: 'Hemisphere', bits: '12', widthBits: 1, meaning: 'Concrete endpoint: East=0, West=1.' },
-          { name: 'Target Kind', bits: '11:8', widthBits: 4, meaning: 'MEM, five MXM stream classes, VXM or SXM Transpose/Permute.' },
+          { name: 'Target Kind', bits: '11:8', widthBits: 4, meaning: 'MEM, five MXM stream classes, VXM or legacy-reserved SXM kinds.' },
           { name: 'Local Target Index', bits: '7:0', widthBits: 8, meaning: 'Index is local to the selected Hemisphere and Kind.' },
         ],
         relationship: 'Destination names exactly one physical target: {hemisphere[12], kind[11:8], local_target_index[7:0]}.',
@@ -708,17 +701,17 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         { name: 'MXM_LOAD', encoding: 1, status: 'rtl-confirmed' },
         { name: 'MXM_DEQUANT', encoding: 2, status: 'rtl-confirmed' },
         { name: 'MXM_COMPUTE', encoding: 3, status: 'rtl-confirmed' },
-        { name: 'VXM', encoding: 4, status: vxmBoundaryConnected ? 'partially-verified' : 'needs-review' },
-        { name: 'SXM_TRANSPOSE', encoding: 5, status: sxmBoundaryConnected ? 'partially-verified' : 'needs-review' },
-        { name: 'SXM_PERMUTE', encoding: 6, status: sxmBoundaryConnected ? 'partially-verified' : 'needs-review' },
+        { name: 'VXM', encoding: 4, status: vxmBoundaryConnected ? 'rtl-confirmed' : 'needs-review' },
+        { name: 'SXM_T · 96-bit iMEM', encoding: 5, status: 'rtl-confirmed' },
+        { name: 'SXM_P · 96-bit iMEM', encoding: 6, status: 'rtl-confirmed' },
         { name: 'MXM_PARAM_LOAD', encoding: 7, status: 'rtl-confirmed' },
         { name: 'MXM_BACKEND', encoding: 8, status: 'rtl-confirmed' },
       ],
       mappings: [
         { name: 'MEM', localIndex: '0..103 / Hemisphere', status: 'rtl-confirmed', statement: '52 Slices × 2 Banks; no global Queue ID translation remains in the FU Cluster.' },
         { name: 'MXM Load / Compute / Dequant / Param Load / Backend', localIndex: '0..1 / Kind / Hemisphere', status: 'rtl-confirmed', statement: 'Each of the five MXM stream kinds selects one of two local MXM instances per Hemisphere.' },
-        { name: 'VXM', localIndex: 'Central direct → Subsystem Boundary', status: vxmBoundaryConnected ? 'partially-verified' : 'needs-review', statement: 'The VXM request bypasses both Relay chains and reaches the real lpu_vxm_subsystem Program Boundary. Ready=0 and no Commit because the local-iMEM / Fetch Adapter is absent.' },
-        { name: 'SXM Transpose / Permute', localIndex: 'R0–R6 → R6 Outer Local → Subsystem Boundary', status: sxmBoundaryConnected ? 'partially-verified' : 'needs-review', statement: 'Transpose and Permute records traverse the seven-stage Hemisphere Relay chain and reach the real lpu_sxm_subsystem Program Boundary. Ready=0 and no Commit because the local-iMEM / Fetch Adapter is absent.' },
+        { name: 'VXM', localIndex: 'Central direct → 8 local queues', status: vxmBoundaryConnected ? 'rtl-confirmed' : 'needs-review', statement: 'Target 4, format 96 reaches the integrated VXM WRITE/PRIME endpoint through the central direct route, bypassing both Relay chains. Verified end to end for complete-chain FP16 programs.' },
+        { name: 'SXM T / P', localIndex: '0 / Kind / Hemisphere', status: 'rtl-confirmed', statement: 'Target 5 T and target 6 P reach separate 2048 × 96-bit iMEMs by default. Formal entry is lpu_sxm_tp_program_frontend; top-level issue is integrated, execution is not.' },
       ],
       controlSystemBoundary: {
         status: 'needs-review',
@@ -739,8 +732,8 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
       implementationStatus: '2 × 7 RTL Instances',
       verificationStatus: 'System Program-to-FU VCS PASS',
       integrationStatus: 'Integrated',
-      vxmBypass: 'Central VXM Direct delivers the complete Program Record to the real lpu_vxm_subsystem Program Boundary and bypasses both Relay chains. Boundary Connected; Ready=0 and No Commit because the local-iMEM / Fetch Adapter is not integrated.',
-      peripheralForward: 'R6 Outer Local preserves the complete 13-bit Destination. All five MXM streams are integrated. SXM Transpose / Permute traverse R0–R6 and reach lpu_sxm_subsystem; Boundary Connected, Ready=0, No Commit, Endpoint Not Integrated.',
+      vxmBypass: 'Central VXM Direct bypasses both Relay chains and writes eight 96-bit local iMEMs through the integrated WRITE/PRIME endpoint. Complete-chain FP16 execution is verified; unsupported encodings fault.',
+      peripheralForward: 'R6 Outer Local preserves the complete 13-bit Destination and routes target 5 T / target 6 P to the SXM local iMEMs in the selected Hemisphere.',
       localProgramPortsPerHemisphere: relayCountPerHemisphere,
       totalLocalProgramPorts: relayTotalStages,
       clusterAdapter: 'Program Distribution is a direct lpu_top child. It exports 7 independent MEM Local Program Ports per Hemisphere across the top-level boundary; the FU Cluster only consumes these ports and owns QCTL, Schedule Cycle and FU-local Frontends/Subsystems.',
@@ -768,20 +761,19 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
     endpointBoundaries: [
       {
         id: 'sxm',
-        name: 'SXM Transpose / Permute',
-        route: 'Hemisphere Distributor → R0–R6 → R6 Outer Local',
-        boundary: 'lpu_sxm_subsystem Program Boundary',
-        boundaryStatus: sxmBoundaryConnected ? 'Boundary Connected' : 'Boundary Needs Review',
-        endpointStatus: 'Endpoint Not Integrated',
-        ready: 'Ready=0',
-        commit: 'No Commit',
-        missingAdapter: 'local-iMEM / Fetch Adapter',
-        frontendStatus: 'Standalone Macro Frontend · TB PASS',
-        status: sxmBoundaryConnected ? 'partially-verified' : 'needs-review',
+        name: 'SXM T / P iMEMs',
+        route: 'R6 Outer Local → FU Cluster → T/P private iMEMs',
+        boundary: 'Formal instruction frontend',
+        boundaryStatus: 'INTEGRATED',
+        endpointStatus: 'Target 5 / 6 accepted',
+        ready: 'Ready / Error handshake',
+        commit: '96-bit iMEM write / prime',
+        missingAdapter: 'functional T/P executor not integrated',
+        frontendStatus: 'Two iMEMs per Hemisphere; top-level T/P issue only; QCTL not attached',
+        status: 'rtl-confirmed',
         evidence: [
-          source('rtl/program_load/lpu_program_distribute_system.sv', 1, 'sxm_program_valid / ready', 'R6 Outer Local reaches the SXM Program boundary while preserving the Forward Chain', sxmBoundaryConnected ? 'rtl-confirmed' : 'needs-review'),
-          source('rtl/sxm/lpu_sxm_subsystem.sv', 32, 'program_ready_o', "program_ready_o=1'b0; local-iMEM transport is not implemented", 'rtl-confirmed'),
-          source('handoff/latest-rtl-change.md', 1, 'lpu_program_load_fu_boundary_tb', 'PASS checks=37; SXM Transpose/Permute traverse R0-R6 and remain stable under backpressure', 'rtl-confirmed'),
+          source('rtl/core/lpu_fu_subsystem_cluster.sv', 509, 'u_sxm_tp_frontend', 'formal T/P frontend per Hemisphere'),
+          source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 73, 'gen_tp[0:1]', 'target 5/6 private iMEM endpoints'),
         ],
       },
       {
@@ -789,17 +781,17 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         name: 'VXM',
         route: 'Global Distributor → Central Direct · Relay Bypass',
         boundary: 'lpu_vxm_subsystem Program Boundary',
-        boundaryStatus: vxmBoundaryConnected ? 'Boundary Connected' : 'Boundary Needs Review',
-        endpointStatus: 'Endpoint Not Integrated',
-        ready: 'Ready=0',
-        commit: 'No Commit',
-        missingAdapter: 'local-iMEM / Fetch Adapter',
-        frontendStatus: 'Standalone Macro Frontend · TB PASS',
-        status: vxmBoundaryConnected ? 'partially-verified' : 'needs-review',
+        boundaryStatus: vxmBoundaryConnected ? 'INTEGRATED' : 'Boundary Needs Review',
+        endpointStatus: 'WRITE / PRIME accepted',
+        ready: 'Ready / Error handshake',
+        commit: 'iMEM write / prime',
+        missingAdapter: 'none on tested FP16 route',
+        frontendStatus: '8 sequential iMEM frontends · FP16 complete chains verified',
+        status: vxmBoundaryConnected ? 'rtl-confirmed' : 'needs-review',
         evidence: [
           source('rtl/program_load/lpu_program_distribute_system.sv', 1, 'vxm_program_valid / ready', 'Central VXM direct Program route bypasses both Relay chains', vxmBoundaryConnected ? 'rtl-confirmed' : 'needs-review'),
-          source('rtl/vxm/lpu_vxm_subsystem.sv', 30, 'program_ready_o', "program_ready_o=1'b0; resident-config/Execute adapter is not implemented", 'rtl-confirmed'),
-          source('handoff/latest-rtl-change.md', 1, 'lpu_program_load_fu_boundary_tb', 'PASS checks=37; VXM reaches the central Subsystem while both Relay inputs remain free of VXM requests', 'rtl-confirmed'),
+          source('rtl/vxm/lpu_vxm_subsystem.sv', 70, 'program_ready_o', 'WRITE/PRIME handshakes feed eight queue-local iMEM frontends', 'rtl-confirmed'),
+          source('handoff/history/20261125_232800_vxm_sequential_program.md', 1, 'system_acceptance4', 'seven scenarios / 1470 checks and seven testbenches PASS; FP16 complete-chain scope', 'rtl-confirmed'),
         ],
       },
     ],
@@ -846,14 +838,14 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         evidence: [source('rtl/program_load/lpu_program_load_pkg.sv', 59, 'PROGRAM_TARGET_MXM_BACKEND', 'fifth MXM stream target kind')],
       },
       {
-        id: 'sxm-boundary', name: 'SXM Program Boundary', acceptedStrobe: 'BOUNDARY ONLY', validPayloadBits: 128,
-        behavior: 'Transpose / Permute reaches lpu_sxm_subsystem through R0–R6. Ready=0 and No Commit until a local-iMEM / Fetch Adapter is integrated.', status: 'partially-verified',
-        evidence: [source('rtl/sxm/lpu_sxm_subsystem.sv', 5, 'Program Load boundary', 'Complete Program Record ports exist; local-iMEM transport is not implemented', 'rtl-confirmed')],
+        id: 'sxm-boundary', name: 'SXM T/P local iMEM', acceptedStrobe: '0111', validPayloadBits: 96,
+        behavior: 'Target 5 T and target 6 P load independent 96-bit iMEMs. Local target index is zero; decoded instructions issue at absolute cycles to top-level ready/valid ports. Functional execution is not integrated.', status: 'rtl-confirmed',
+        evidence: [source('rtl/icu/icu_sxm/lpu_sxm_tp_program_frontend.sv', 73, 'gen_tp[0:1]', 'formal Program endpoints in both Hemispheres')],
       },
       {
-        id: 'vxm-boundary', name: 'VXM Program Boundary', acceptedStrobe: 'BOUNDARY ONLY', validPayloadBits: 128,
-        behavior: 'Central Direct reaches lpu_vxm_subsystem without entering either Relay chain. Ready=0 and No Commit until a local-iMEM / Fetch Adapter is integrated.', status: 'partially-verified',
-        evidence: [source('rtl/vxm/lpu_vxm_subsystem.sv', 5, 'Program Load boundary', 'Complete Program Record ports exist; resident-config/Execute adapter is not implemented', 'rtl-confirmed')],
+        id: 'vxm-boundary', name: 'VXM local iMEM Program endpoint', acceptedStrobe: '0111', validPayloadBits: 96,
+        behavior: 'Central Direct bypasses both Relay chains. Target 4 WRITE loads queue-local iMEM; PRIME seals and starts prefetch. Complete-chain FP16 route is verified.', status: 'rtl-confirmed',
+        evidence: [source('rtl/vxm/lpu_vxm_subsystem.sv', 70, 'Program Load boundary', 'WRITE/PRIME and queue-local 96-bit iMEM frontends are integrated', 'rtl-confirmed')],
       },
     ],
     commit: {
@@ -875,19 +867,21 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
     reviewItems: [
       { name: 'Top-level BOTH Scope exposure', status: 'needs-review', statement: 'Distribution Ingress BOTH expansion is RTL-confirmed, but lpu_program_load_controller currently derives only EAST or WEST Scope from Destination[12].' },
       { name: 'MXM numerical datapath validation', status: 'needs-review', statement: 'Transport and five-stream frontend integration are validated; MXM numerical datapath and CModel-to-RTL cycle comparison remain outside this handoff scope.' },
-      { name: 'VXM Program endpoint', status: 'needs-review', statement: 'Boundary Connected through Central Direct and explicitly bypasses Relay. Endpoint Not Integrated: Ready=0, No Commit, missing local-iMEM / Fetch Adapter.' },
-      { name: 'SXM Program endpoint', status: 'needs-review', statement: 'Boundary Connected after real R0–R6 traversal. Endpoint Not Integrated: Ready=0, No Commit, missing local-iMEM / Fetch Adapter.' },
+      { name: 'VXM Program endpoint', status: 'rtl-confirmed', statement: 'Central Direct bypasses Relay and reaches eight local iMEM frontends. WRITE/PRIME and complete-chain FP16 execution passed system regression; other VXM formats remain capability-limited.' },
+      { name: 'SXM execution and QCTL integration', status: 'needs-review', statement: 'T/P instruction words match the inspected CModel codec fixture and issue at the top-level boundary. T/P numeric execution, SRF injection, a new SXM QCTL route and per-cycle numeric scoreboard remain absent.' },
     ],
     validation: {
       status: 'FIVE-STREAM MXM TRANSPORT / SYSTEM VCS PASS',
       scope: 'Five-stream Decoder, Scheduler and Frontend tests; Program Load transport; full Program Load-to-FU integration; QCTL distributed suite; and lpu_top compilation with QCTL disabled and enabled.',
-      limitation: 'MXM numerical datapath verification and CModel-to-RTL cycle comparison were not run in this handoff. VXM and SXM remain outside the formal QCTL endpoint map.',
+      limitation: 'SXM T/P top-level issue passed 245 checks. The existing registered stream hop remains; T/P numeric execution and SRF injection are not connected. CModel codec fixture matched ten words, but no cross-model per-cycle numeric scoreboard ran.',
       results: [
         'MXM five-stream Decoder / Scheduler / Frontend · VCS PASS',
         'Program Load transport and full Program Load → FU · VCS PASS · 342 checks',
         'MEM regressions and QCTL distributed suite · VCS PASS',
         'lpu_top ENABLE_QCTL=0 / 1 · VCS compile PASS',
         'MXM numerical datapath and CModel↔RTL cycle comparison · OUT OF SCOPE / NOT RUN',
+        'SXM T/P Program top-level issue · VCS PASS · 245 checks',
+        'SXM T/P numeric execution and SRF injection · NOT INTEGRATED',
       ],
       evidence: [source('handoff/latest-rtl-change.md', 1, 'QCTL Distributed Relay Store', 'named module and integration VCS PASS results; full runtime system PASS not claimed', 'rtl-confirmed')],
     },
@@ -925,10 +919,10 @@ export function buildConfigurationOverviewModel(snapshot, physicalArchitecture) 
         { id: 'load-manager', name: 'Load Manager', count: 1, statement: 'Translates external Partition/Base/Count/Generation and logical Record writes into Queue/Offset packets.', evidence: [source('rtl/icu/lpu_qctl_global_subsystem.sv', 168, 'u_load_manager', 'one lpu_qctl_load_manager')] },
         { id: 'relay-chain', name: 'East / West Relay Chains', count: 2, statement: 'Routes load-time Partition and Record packets through R0–R6 with per-stage backpressure.', evidence: [source('rtl/icu/lpu_qctl_global_subsystem.sv', 184, 'u_east_relay_chain / u_west_relay_chain', 'two lpu_qctl_relay_chain instances')] },
         { id: 'relay-store', name: 'Regional Relay Store', count: qctlRelayCount.value, statement: `Each Relay owns a Directory, ${qctlRegionDepth.value ?? 'parameterized'}-Record Array, matching Valid Bitmap and ${qctlRelayBufferDepth.value ?? 'parameterized'}-entry Transit FIFO.`, evidence: [source('rtl/icu/lpu_qctl_relay_chain.sv', 155, 'gen_relay[*].u_relay', 'fourteen lpu_qctl_relay instances'), qctlRegionDepth.evidence] },
-        { id: 'endpoint', name: 'FU-local Endpoint Reader', count: qctlQueueCount.value, statement: 'Each MEM/MXM Scheduler supplies Head Index + Generation and receives only a configured, in-range, written Record.', evidence: [source('rtl/mem/lpu_mem_subsystem.sv', 202, 'gen_qctl_endpoint[*].u_qctl_endpoint', 'one endpoint beside each MEM Scheduler'), source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'gen_qctl_endpoint[0:4]', 'five endpoints per MXM')] },
+        { id: 'endpoint', name: 'FU-local Endpoint Reader', count: qctlQueueCount.value, statement: 'Each MEM/MXM Scheduler supplies Head Index + Generation and receives only a configured, in-range, written Record.', evidence: [source('rtl/mem/lpu_mem_subsystem.sv', 202, 'gen_qctl_endpoint[*].u_qctl_endpoint', 'one endpoint beside each MEM Scheduler'), source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 188, 'gen_qctl_stream[0:4]', 'five endpoints per MXM')] },
         { id: 'controller', name: 'Per-Queue Five-State Controller', count: qctlQueueCount.value, statement: 'The FU-local Controller consumes the regional Head Record and owns the four blocking waits plus exact-cycle Counter CE.', evidence: [source('rtl/icu/lpu_qctl_controller.sv', 34, 'state_t', 'IDLE + four wait states')] },
         { id: 'ce', name: 'scheduler_counter_ce', count: qctlQueueCount.value, statement: 'The blocking Record lowers CE in the same cycle; QCTL does not create a local clock or recalculate the Scheduler Cycle.', evidence: [source('rtl/icu/lpu_qctl_controller.sv', 182, 'scheduler_counter_ce_o', 'run/configured/primed and state-dependent CE')] },
-        { id: 'counter', name: 'FU-local Scheduler Cycle Counter', count: qctlQueueCount.value, statement: '208 MEM counters and 20 MXM stream counters live in their owning FU Subsystems.', evidence: [source('rtl/mem/lpu_mem_subsystem.sv', 167, 'qctl_scheduler_cycle_q', 'one Bank-local 32-bit Counter per MEM Queue'), source('rtl/mxm/lpu_mxm_subsystem.sv', 1, 'qctl_scheduler_cycle_q', 'five Stream-local 32-bit Counters per MXM')] },
+        { id: 'counter', name: 'FU-local Scheduler Cycle Counter', count: qctlQueueCount.value, statement: '208 MEM counters and 20 MXM stream counters live in their owning FU Subsystems.', evidence: [source('rtl/mem/lpu_mem_subsystem.sv', 167, 'qctl_scheduler_cycle_q', 'one Bank-local 32-bit Counter per MEM Queue'), source('rtl/icu/icu_mxm/lpu_mxm_subsystem.sv', 220, 'qctl_scheduler_cycle_q', 'five Stream-local 32-bit Counters per MXM')] },
       ],
       relayTopology: {
         globalCapacity: qctlTotalCapacity.value,

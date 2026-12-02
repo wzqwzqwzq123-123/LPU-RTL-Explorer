@@ -44,7 +44,7 @@ function MxmRoot({ block, current, nodes, open }: { block: PhysicalFunctionalBlo
   const core = child(nodes, current, 'mxm-core')
   return <div className="mxm-explorer mxm-root" data-mxm-view="architecture-root">
     <header className="mxm-hero"><div><span>CURRENT LOCAL RTL · TOP INTEGRATED</span><h2>{block.displayName} · MXM Architecture</h2><p>当前路径由五条 FU-local ICU stream 直接驱动新参数化 Core；旧 Issue Queue、Local Coordinator 和 legacy Slice 架构均不再展示。</p></div><MetricStrip items={[["ICU STREAMS", 5], ["QCTL ENDPOINTS", 5], ['ARRAY', '4 × 4 SC'], ['MULTIPLIERS', 1024]]} /></header>
-    <div className="mxm-integration-path"><span>Program Load</span><b>→</b><span>5 × local iMEM Frontend</span><b>→</b><span>Scheduler + QCTL Gate</span><b>→</b><strong>5 × Native Port → lpu_mxm_core</strong></div>
+    <div className="mxm-integration-path"><span>Program Load</span><b>→</b><span>5 × local iMEM Frontend</span><b>→</b><span>Scheduler</span><b>→</b><strong>5 × Native Port → lpu_mxm_core</strong></div>
     <div className="mxm-root-grid">{local && <OpenCard node={local} tone="control" onOpen={() => open(local)} />}{core && <OpenCard node={core} tone="result" onOpen={() => open(core)} />}</div>
     <aside className="mxm-rtl-verdict"><b>RTL 核实结论</b><span>当前本地 `lpu_mxm_subsystem.sv` 已明确实例化 `lpu_mxm_core u_execution`，因此这里不是 Standalone/WIP Core，也不再并列展示 legacy 实现。</span></aside>
   </div>
@@ -54,15 +54,26 @@ function FiveStreamIcuView({ current, nodes, open }: { current: ArchitectureDril
   const decoder = child(nodes, current, 'mxm-shared-decoder')
   const streams = current.childIds.map((id) => nodes.get(id)).filter((item): item is ArchitectureDrillNode => item?.nodeType === 'mxm-icu-stream')
   return <div className="mxm-explorer mxm-icu-view" data-mxm-view="five-stream-icu">
-    <header className="mxm-section-head"><div><span>FU-LOCAL ICU · FIVE INDEPENDENT STREAMS</span><h2>Local iMEM → Decoder → Scheduler → Native Port</h2><p>五条流使用相同的 Decoder RTL 架构但拥有独立状态；Scheduler 后直接进入 QCTL gating 和 native ready/valid 端口，不存在 Instruction Queue。</p></div><MetricStrip items={[["STREAMS", 5], ['DECODER RTL', '1 shared architecture'], ['INSTANCES', 5], ['POST-SCHEDULER QUEUE', 'None']]} /></header>
+    <header className="mxm-section-head"><div><span>FU-LOCAL ICU · FIVE INDEPENDENT STREAMS</span><h2>Local iMEM → Decoder → Scheduler → Native Port</h2><p>五条流使用相同的 Decoder RTL 架构但拥有独立状态；QCTL 控制各流的运行和调度周期，Scheduler 直接接 native ready/valid 端口，不存在 Instruction Queue。</p></div><MetricStrip items={[["STREAMS", 5], ['DECODER RTL', '1 shared architecture'], ['INSTANCES', 5], ['POST-SCHEDULER QUEUE', 'None']]} /></header>
     {decoder && <OpenCard node={decoder} tone="control" onOpen={() => open(decoder)} />}
     <div className="mxm-icu-streams">{streams.map((stream) => <section key={stream.id}>
       <header><strong>{stream.displayName}</strong><small>{stream.tags?.find((tag) => tag.label === 'QCTL GLOBAL IDS')?.value}</small></header>
-      <div>{['Local iMEM', 'Fetch', 'Word FIFO', 'Shared Decoder Instance', 'Context FIFO', 'Stream Scheduler', 'QCTL Gate', 'Native Port'].map((stage, index) => {
+      <button type="button" onClick={() => open(stream)}>查看并列 Frontend →</button>
+      <div>{['Local iMEM', 'Fetch', 'Word FIFO', 'Shared Decoder Instance', 'Context FIFO', 'Stream Scheduler', 'Native Port'].map((stage, index) => {
         const spec = icuStorageSpecs[stage]
-        return <span key={stage} className={spec ? 'has-storage-spec' : ''} tabIndex={spec ? 0 : undefined}><b>{stage}</b>{spec && <span className="mxm-storage-spec" role="tooltip"><em><small>WIDTH</small><strong>{spec.width}</strong></em><em><small>DEPTH</small><strong>{spec.depth}</strong></em></span>}{index < 7 && <i>→</i>}</span>
+        return <span key={stage} className={spec ? 'has-storage-spec' : ''} tabIndex={spec ? 0 : undefined}><b>{stage}</b>{spec && <span className="mxm-storage-spec" role="tooltip"><em><small>WIDTH</small><strong>{spec.width}</strong></em><em><small>DEPTH</small><strong>{spec.depth}</strong></em></span>}{index < 6 && <i>→</i>}</span>
       })}</div>
     </section>)}</div>
+  </div>
+}
+
+function MxmStreamView({ current, nodes, open }: { current: ArchitectureDrillNode; nodes: Map<string, ArchitectureDrillNode>; open: (node: ArchitectureDrillNode) => void }) {
+  const imem = child(nodes, current, 'mxm-imem-frontend')
+  const macro = child(nodes, current, 'mxm-macro-frontend')
+  return <div className="mxm-explorer" data-mxm-view="stream-frontends">
+    <header className="mxm-section-head"><div><span>GENERATED STREAM OWNER</span><h2>{current.displayName}</h2><p>{current.description}</p></div></header>
+    <div className="mxm-root-grid">{imem && <OpenCard node={imem} tone="control" onOpen={() => open(imem)} />}{macro && <OpenCard node={macro} tone="control" onOpen={() => open(macro)} />}</div>
+    <aside>u_imem_frontend → 128-bit FETCH → u_macro_frontend；两个实例同属当前生成的 Stream。</aside>
   </div>
 }
 
@@ -186,14 +197,42 @@ function InstructionWave({ current }: { current: ArchitectureDrillNode }) {
   const [kind, setKind] = useState('Compute')
   const [cycle, setCycle] = useState(0)
   const [playing, setPlaying] = useState(false)
-  useEffect(() => { if (!playing) return; const timer = window.setInterval(() => setCycle((value) => value >= 9 ? 0 : value + 1), 650); return () => window.clearInterval(timer) }, [playing])
+  useEffect(() => { if (!playing) return; const timer = window.setInterval(() => setCycle((value) => value >= 9 ? 0 : value + 1), 780); return () => window.clearInterval(timer) }, [playing])
   const arrivals = [0, 3, 6, 9]
-  const wavePositions = [{ kind: 'input', label: '直接输入' }, ...Array.from({ length: 9 }, (_, index) => ({ kind: 'register', label: String(index) }))]
+  const activeRow = arrivals.findIndex((arrival) => arrival === cycle)
+  const pipelineStages = Array.from({ length: 10 }, (_, index) => 9 - index)
   return <div className="mxm-explorer mxm-wave-view" data-mxm-view="instruction-wave">
-    <header className="mxm-section-head"><div><span>DIRECT INPUT + FIXED REGISTER WAVE · II=1</span><h2>{current.displayName}</h2><p>T+0 是直接进入 Row0 的输入信号，不画成寄存器；其后九级寄存器明确编号为 0–8。Row1/2/3 分别在 T+3/T+6/T+9 到达。</p></div><MetricStrip items={[["QUEUE", '16 entries'], ['REGISTER WAVE', '0–8 · 9 registers'], ['ROWS', 4], ['LAST ARRIVAL', 'T+9']]} /></header>
+    <header className="mxm-section-head"><div><span>BOTTOM-UP REGISTER WAVE · II=1</span><h2>{current.displayName}</h2><p>launch_i 在 T+0 写入最底部 stage 0；指令每拍沿左侧寄存器列上移，stage 0/3/6/9 分别驱动真实 Row0/1/2/3，中间两拍停留在 stage 1/2、4/5、7/8。</p></div><MetricStrip items={[["QUEUE", '16 entries'], ['REGISTER WAVE', '10 stages · 0–9'], ['ROW TAPS', '0 / 3 / 6 / 9'], ['DIRECTION', 'Row0 ↑ Row3']]} /></header>
     <div className="mxm-wave-controls"><div>{['Compute', 'Load', 'Param Load', 'Dequant'].map((item) => <button className={kind === item ? 'active' : ''} onClick={() => { setKind(item); setCycle(0) }} key={item}>{item}</button>)}</div><button onClick={() => setCycle(Math.max(0, cycle - 1))}>− Cycle</button><strong>T+{cycle}</strong><button onClick={() => setCycle(Math.min(9, cycle + 1))}>+ Cycle</button><button className="play" onClick={() => setPlaying((value) => !value)}>{playing ? '暂停' : '自动播放'}</button></div>
-    <div className="mxm-wave-track"><span className="mxm-wave-source"><b>{kind} Queue</b><small>valid payload</small></span>{wavePositions.map((position, index) => <i key={`${position.kind}-${position.label}`} className={`${position.kind === 'input' ? 'input-signal' : 'wave-register'} ${index <= cycle ? 'passed' : ''}`}><small>{position.kind === 'input' ? 'INPUT' : 'REG'}</small><b>{position.label}</b></i>)}</div>
-    <div className="mxm-wave-rows">{arrivals.map((arrival, row) => <div className={cycle === arrival ? 'active' : cycle > arrival ? 'passed' : ''} key={row}><span>ROW {row}</span><b>T+{arrival}</b><small>{cycle === arrival ? row === 0 ? `${kind} 直接输入信号到达，不经过寄存器` : `${kind} payload 到达寄存器 ${arrival - 1}` : cycle > arrival ? '已到达' : '等待固定延迟'}</small></div>)}</div>
+    <div className="mxm-wave-clock-strip" aria-label="Instruction wave cycle selector">{Array.from({ length: 10 }, (_, stage) => <button type="button" onClick={() => setCycle(stage)} className={`${stage === cycle ? 'current' : ''} ${arrivals.includes(stage) ? 'row-tap' : ''}`} key={stage}><small>STAGE</small><b>{stage}</b><span>T+{stage}</span></button>)}</div>
+    <section className="mxm-wave-array" aria-label="Bottom-up instruction propagation through ten registers and the real 4 by 4 Supercell array">
+      <div className="mxm-wave-column-headings"><span>10-STAGE REGISTER PIPELINE</span><span>REAL 4×4 SUPERCELL ARRAY</span></div>
+      <div className="mxm-wave-lattice">
+        <div className="mxm-wave-register-spine" aria-label="Instruction register stages 9 through 0">
+          {pipelineStages.map((stage) => {
+            const tapRow = arrivals.indexOf(stage)
+            const state = stage === cycle ? 'active' : cycle > stage ? 'passed' : 'pending'
+            return <div className={`mxm-wave-stage-register ${state} ${tapRow >= 0 ? 'row-tap' : 'intermediate'}`} data-wave-stage={stage} key={stage}>
+              <b>↑</b><section><small>STAGE</small><strong>{stage}</strong><span>{tapRow >= 0 ? `ROW ${tapRow} TAP` : 'INTERMEDIATE REG'}</span></section>{tapRow >= 0 && <em>→ ROW {tapRow}</em>}
+            </div>
+          })}
+        </div>
+        <div className="mxm-wave-sc-lattice">
+          {rowsTopDown.map((row) => {
+            const arrival = arrivals[row]
+            const state = activeRow === row ? 'active' : cycle > arrival ? 'passed' : 'pending'
+            return <div className={`mxm-wave-array-row ${state}`} data-wave-row={row} style={{ gridRow: 10 - arrival }} key={row}>
+              <header><span>ROW {row}</span><b>STAGE {arrival}</b><small>T+{arrival}</small></header>
+              <div>{cols.map((col) => <span className="mxm-wave-sc" key={col}><b>SC[{row},{col}]</b><small>{activeRow === row ? `${kind} 更新` : cycle > arrival ? '指令已上移' : '等待指令'}</small></span>)}</div>
+            </div>
+          })}
+        </div>
+      </div>
+      <div className={`mxm-wave-launch ${cycle === 0 ? 'active' : 'passed'}`}>
+        <b>↑</b><section><span>FIRST INSTRUCTION LAUNCH</span><strong>{kind} Queue → launch_i</strong><small>T+0：stage 0 捕获，并在最底部 Row0 的四个 SC 同拍生效</small></section>
+      </div>
+    </section>
+    <aside className="mxm-wave-rtl-note"><b>RTL 对应</b><span>valid_q 每拍移入下一寄存器；row_valid_o[r] = valid_q[r × INTERVAL]。ROWS=4、INTERVAL=3，因此真实 Row tap 为 stage 0 / 3 / 6 / 9，其余 stage 1/2、4/5、7/8 仍显示指令正在寄存器中流动。</span></aside>
   </div>
 }
 
@@ -303,6 +342,7 @@ export default function MxmFunctionalExplorer({ block, current, nodes, onNavigat
 
   if (!current.parentId) return <MxmRoot block={block} current={current} nodes={nodes} open={open} />
   if (current.nodeType === 'mxm-five-stream-icu') return <FiveStreamIcuView current={current} nodes={nodes} open={open} />
+  if (current.nodeType === 'mxm-icu-stream') return <MxmStreamView current={current} nodes={nodes} open={open} />
   if (current.nodeType === 'mxm-shared-decoder') return <MxmDecoderView current={current} />
   if (current.nodeType === 'mxm-core') return <CoreOverview current={current} nodes={nodes} open={open} />
   if (current.nodeType === 'mxm-frontend') return <FrontendOverview current={current} nodes={nodes} open={open} activeFlow={activeFlow} setActiveFlow={setActiveFlow} selectSC={selectSC} />

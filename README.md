@@ -8,7 +8,6 @@ LPU RTL Explorer 是 LPU 硬件架构的交互式可视化应用，用于查看�
 
 - **Physical Architecture**：West / Central / East 功能拓扑、FU Frontend 和语义接口。
 - **Functional Block**：MEM、MXM、SXM、VXM、Program Load / DMA 等多层下钻。
-- **Connectivity**：数据面与控制面接口网络。
 - **RTL Hierarchy**：当前 Snapshot 的实例层次与连接证据。
 - **Configuration**：统一大画布和分区画布中的规模、阵列与组成。
 - **Bus Detail / Inspector**：接口方向、信号、位宽、端点、参数和证据状态。
